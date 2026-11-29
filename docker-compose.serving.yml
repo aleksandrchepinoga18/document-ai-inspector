@@ -55,7 +55,7 @@ services:
       - --max-model-len
       - "2048"
       - --max-num-seqs
-      - "1"
+      - "${A2_MAX_NUM_SEQS:-1}"
       - --max-num-batched-tokens
       - "2048"
       - --swap-space

@@ -1,0 +1,13 @@
+{
+  "local-c1": {"requests": 8, "concurrency": 1, "warmup": 2, "prompt_rows": 8, "max_output_tokens": 24, "prefix": "shared"},
+  "local-c2": {"requests": 12, "concurrency": 2, "warmup": 2, "prompt_rows": 8, "max_output_tokens": 24, "prefix": "shared"},
+  "local-c4": {"requests": 16, "concurrency": 4, "warmup": 4, "prompt_rows": 8, "max_output_tokens": 24, "prefix": "shared"},
+  "local-medium": {"requests": 8, "concurrency": 2, "warmup": 2, "prompt_rows": 36, "max_output_tokens": 64, "prefix": "unique"},
+  "local-long": {"requests": 4, "concurrency": 1, "warmup": 1, "prompt_rows": 96, "max_output_tokens": 128, "prefix": "unique"},
+  "failure-timeout": {"requests": 2, "concurrency": 2, "warmup": 0, "prompt_rows": 36, "max_output_tokens": 64, "prefix": "unique", "timeout_seconds": 0.1},
+  "remote-c1": {"requests": 1000, "concurrency": 1, "warmup": 20, "prompt_rows": 128, "max_output_tokens": 256, "prefix": "unique", "context_limit": 3072, "timeout_seconds": 120},
+  "remote-c2": {"requests": 1000, "concurrency": 2, "warmup": 20, "prompt_rows": 128, "max_output_tokens": 256, "prefix": "unique", "context_limit": 3072, "timeout_seconds": 120},
+  "remote-c4": {"requests": 1000, "concurrency": 4, "warmup": 20, "prompt_rows": 128, "max_output_tokens": 256, "prefix": "unique", "context_limit": 3072, "timeout_seconds": 120},
+  "remote-c8": {"requests": 1000, "concurrency": 8, "warmup": 20, "prompt_rows": 128, "max_output_tokens": 256, "prefix": "unique", "context_limit": 3072, "timeout_seconds": 120},
+  "remote-c16": {"requests": 1000, "concurrency": 16, "warmup": 20, "prompt_rows": 128, "max_output_tokens": 256, "prefix": "unique", "context_limit": 3072, "timeout_seconds": 120}
+}
