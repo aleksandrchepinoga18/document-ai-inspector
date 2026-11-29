@@ -20,7 +20,9 @@ HISTOGRAMS = {
 }
 GAUGES = ("num_requests_running", "num_requests_waiting", "gpu_cache_usage_perc", "kv_cache_usage_perc")
 COUNTERS = ("prompt_tokens_total", "generation_tokens_total", "prefix_cache_hits_total",
-            "prefix_cache_queries_total", "num_preemptions_total", "request_success_total")
+            "prefix_cache_queries_total", "gpu_prefix_cache_hits_total", "gpu_prefix_cache_queries_total",
+            "iteration_tokens_total_count", "iteration_tokens_total_sum",
+            "num_preemptions_total", "request_success_total")
 SELECTED = set(GAUGES + COUNTERS) | {
     stem + suffix for stem in HISTOGRAMS.values() for suffix in ("_sum", "_count")
 }

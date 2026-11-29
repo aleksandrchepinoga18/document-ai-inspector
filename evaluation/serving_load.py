@@ -104,6 +104,14 @@ def make_messages(profile: Profile, index: int) -> list[dict]:
     ]
 
 
+def input_fingerprint(profile: Profile, cold: bool) -> str:
+    digest = sha256()
+    for index in range(-profile.warmup - int(cold), profile.requests):
+        digest.update(json.dumps(make_messages(profile, index), sort_keys=True).encode())
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
 def request_body(options: Options, profile: Profile, index: int) -> dict:
     return {
         "model": options.model, "messages": make_messages(profile, index),
@@ -338,6 +346,7 @@ def save_run(options: Options, profile: Profile, summary: dict, records: list, g
         "profile_config": profile.model_dump(), "started_utc": started_utc, "client_platform": platform.platform(),
         "client_python": platform.python_version(), "request_generator": "synthetic-catalogue-v1",
         "config_sha256": sha256(profile.model_dump_json().encode()).hexdigest(),
+        "input_sha256": input_fingerprint(profile, options.cold),
         "usage_source": "OpenAI-compatible streaming usage", "unavailable_values": "null (not_measured)",
     }
     for name, data in (("manifest", manifest), ("summary", summary),

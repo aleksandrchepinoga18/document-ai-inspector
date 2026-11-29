@@ -1,0 +1,19 @@
+{
+  "runtime_version": "0.8.5",
+  "image_digest": "sha256:6cf9808ca8810fc6c3fd0451c2e7784fb224590d81f7db338e7eaf3c02a33d33",
+  "model": "qwen2.5-0.5b-a1",
+  "model_revision": "eaa56b503cc0a8a4d15de1dd8bd2a7e95a716be2",
+  "weights_sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "server": {"max_num_seqs": 4, "max_num_batched_tokens": 2048, "gpu_memory_utilization": 0.70, "dtype": "half", "kv_cache_dtype": "auto", "prefix_caching": false},
+  "workload": {"requests": 32, "concurrency": 4, "warmup": 4, "prompt_rows": 36, "max_output_tokens": 64, "prefix": "shared"},
+  "experiments": {
+    "prefix-shared": {"factor": "prefix_caching", "value": true},
+    "prefix-unique": {"factor": "prefix_caching", "value": true, "prefix": "unique"},
+    "scheduler-seqs": {"factor": "max_num_seqs", "value": 2},
+    "scheduler-tokens": {"factor": "max_num_batched_tokens", "value": 1024},
+    "kv-budget": {"factor": "gpu_memory_utilization", "value": 0.62},
+    "output-budget": {"factor": "max_output_tokens", "value": 32},
+    "dtype-bf16": {"factor": "dtype", "value": "bfloat16"},
+    "kv-fp8": {"factor": "kv_cache_dtype", "value": "fp8_e4m3", "engine": "v0"}
+  }
+}

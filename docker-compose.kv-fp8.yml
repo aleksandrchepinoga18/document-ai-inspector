@@ -1,0 +1,6 @@
+# A3 kv-fp8 only. Apply to both arms, after docker-compose.serving.yml.
+services:
+  vllm:
+    environment:
+      VLLM_USE_V1: "0"
+      VLLM_ATTENTION_BACKEND: XFORMERS

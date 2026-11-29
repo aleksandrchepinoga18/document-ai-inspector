@@ -51,23 +51,25 @@ services:
       - --load-format
       - safetensors
       - --dtype
-      - half
+      - "${A3_DTYPE:-half}"
       - --max-model-len
       - "2048"
       - --max-num-seqs
-      - "${A2_MAX_NUM_SEQS:-1}"
+      - "${A3_MAX_NUM_SEQS:-${A2_MAX_NUM_SEQS:-1}}"
       - --max-num-batched-tokens
-      - "2048"
+      - "${A3_BATCH_TOKENS:-2048}"
       - --swap-space
       - "0"
       - --gpu-memory-utilization
-      - "0.70"
+      - "${A3_GPU_UTILIZATION:-0.70}"
+      - --kv-cache-dtype
+      - "${A3_KV_DTYPE:-auto}"
       - --seed
       - "42"
       - --generation-config
       - vllm
       - --enforce-eager
-      - --no-enable-prefix-caching
+      - "${A3_PREFIX_FLAG:---no-enable-prefix-caching}"
       - --disable-log-requests
     healthcheck:
       test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
