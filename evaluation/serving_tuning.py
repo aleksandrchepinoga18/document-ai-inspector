@@ -45,6 +45,7 @@ class Experiment(Contract):
                     "dtype", "kv_cache_dtype", "prefix_caching", "max_output_tokens"]
     value: int | float | str | bool
     prefix: Literal["shared", "unique"] | None = None
+    engine: Literal["v0", "v1"] = "v1"
 
 
 class Matrix(Contract):
@@ -74,6 +75,8 @@ def prepare(root: Path, matrix: Matrix, experiment: str, repeats: int, git_sha: 
     if not 3 <= repeats <= 10 or not re.fullmatch(r"[0-9a-f]{40}", git_sha):
         raise ValueError("expected 3–10 repeats and a full Git SHA")
     change = matrix.experiments[experiment]
+    if (change.engine == "v0") != (experiment == "kv-fp8"):
+        raise ValueError("the V0 configuration is required for kv-fp8 and reserved for that experiment")
     baseline_server = matrix.server.model_dump()
     baseline_workload = matrix.workload.model_dump()
     if change.prefix:
@@ -93,7 +96,7 @@ def prepare(root: Path, matrix: Matrix, experiment: str, repeats: int, git_sha: 
     root.mkdir(parents=True, exist_ok=False)
     metadata = matrix.model_dump(exclude={"experiments", "server", "workload"})
     plan = metadata | {
-        "git_sha": git_sha, "experiment": experiment, "factor": change.factor,
+        "git_sha": git_sha, "experiment": experiment, "factor": change.factor, "engine": change.engine,
         "repeats": repeats, "input_sha256": input_fingerprint(profiles["baseline"], True), "slots": [],
     }
     rows = []
@@ -112,10 +115,11 @@ def prepare(root: Path, matrix: Matrix, experiment: str, repeats: int, git_sha: 
             plan["slots"].append({"slot": slot, "repeat": repeat, "arm": arm,
                                   "server": server, "profile": profile})
             rows.append("\t".join((slot, str(server["max_num_seqs"]), arm, str(repeat))))
+    check_pairs(plan)
     write_json(root / "plan.json", plan)
     (root / "slots.tsv").write_bytes(("\n".join(rows) + "\n").encode())
     (root / "provenance.tsv").write_bytes(("\t".join(
-        str(plan[key]) for key in ("git_sha", "image_digest", "model", "model_revision", "weights_sha256")
+        str(plan[key]) for key in ("git_sha", "image_digest", "model", "model_revision", "weights_sha256", "engine")
     ) + "\n").encode())
 
 
@@ -139,6 +143,23 @@ def check_runtime(folder, server, plan):
         if args[args.index(flag) + 1] != expected:
             raise ValueError(f"runtime flag mismatch: {flag}")
     fixed_args[fixed_args.index(prefix_flag(server))] = "<prefix-cache>"
+    if plan.get("engine") == "v0":
+        observed = (folder / "runtime-engine.env").read_text(encoding="utf-8").splitlines()
+        if sorted(observed) != ["VLLM_ATTENTION_BACKEND=XFORMERS", "VLLM_USE_V1=0"]:
+            raise ValueError("runtime must use VLLM_USE_V1=0 and XFORMERS")
+        log = (folder / "runtime.log").read_text(encoding="utf-8", errors="replace")
+        init = re.findall(r"Initializing a (V[01]) LLM engine \(v([^)]*)\) with config: ([^\r\n]+)", log)
+        if not init or {(engine, version) for engine, version, _ in init} != {("V0", plan["runtime_version"])}:
+            raise ValueError("runtime logs do not confirm the intended V0 engine")
+        expected_config = ("dtype=torch.float16", f'kv_cache_dtype={server["kv_cache_dtype"]}')
+        if any(not set(expected_config).issubset(config.split(", ")) for _, _, config in init):
+            raise ValueError("runtime logs do not confirm FP16 model dtype and the planned KV cache dtype")
+        backends = set(re.findall(
+            r"\bUsing (XFormers|Flash Attention|FlashInfer|Triton|Triton MLA|FlashMLA) backend"
+            r"(?: on V[01] engine)?\.", log
+        ))
+        if backends != {"XFormers"}:
+            raise ValueError("runtime logs do not confirm a single XFormers attention backend")
     return sha256(json.dumps(fixed_args).encode()).hexdigest()
 
 
@@ -222,11 +243,51 @@ def check_pairs(plan):
     changes = {key for key, value in arms["baseline"].items() if value != arms["tuned"][key]}
     if changes != {plan["factor"]}:
         raise ValueError("comparison requires exactly one declared factor")
+    if plan.get("engine") == "v0" or plan["experiment"] == "kv-fp8":
+        if (plan.get("engine") != "v0" or plan["experiment"] != "kv-fp8"
+                or plan["factor"] != "kv_cache_dtype"
+                or arms["baseline"]["kv_cache_dtype"] != "auto"
+                or arms["tuned"]["kv_cache_dtype"] != "fp8_e4m3"
+                or arms["baseline"]["dtype"] != "half"
+                or arms["baseline"]["prefix_caching"]):
+            raise ValueError("kv-fp8 requires V0 for both arms and FP16 with prefix cache disabled")
     return arms
+
+
+def failure_reason(folder, error, fp8_tuned):
+    path = folder / "failure.kind"
+    if not path.is_file():
+        return str(error)
+    kind = path.read_text().strip()
+    logs = "\n".join((folder / name).read_text(encoding="utf-8", errors="replace")
+                     for name in ("runtime.log", "startup.log", "benchmark.log") if (folder / name).is_file())
+    if fp8_tuned:
+        patterns = (
+            ("fp8_gpu_kernel_unavailable", r"no kernel image is available|invalid device function|"
+             r"(?:FP8|fp8_e4m3).*requires.*(?:compute capability|SM [0-9])"),
+            ("fp8_unsupported_by_engine", r"VLLM_USE_V1=1 is not supported with --kv-cache-dtype|"
+             r"(?:NotImplementedError|ValueError|RuntimeError):.*(?:FP8|fp8_e4m3|kv.cache.dtype).*(?:not supported|unsupported)|"
+             r"(?:NotImplementedError|ValueError|RuntimeError):.*(?:not supported|unsupported).*(?:FP8|fp8_e4m3|kv.cache.dtype)"),
+        )
+        for code, pattern in patterns:
+            match = next((line.strip() for line in logs.splitlines() if re.search(pattern, line, re.I)), None)
+            if match:
+                return f"{code}: {match}"
+    if kind in {"startup_failed", "benchmark_failed"}:
+        # Keep the original diagnostic when the runtime reports a different cause.
+        match = next((line.strip() for line in logs.splitlines()
+                      if re.search(r"\b(?:NotImplementedError|RuntimeError|ValueError|ImportError):", line)), None)
+        if match:
+            return f"{kind}: {match}"
+    return kind
 
 
 def compare(root):
     plan = read_json(root / "plan.json")
+    if plan.get("experiment") == "kv-fp8" and plan.get("engine") != "v0":
+        return {"status": "experiment_blocked", "blocked": [
+            {"reason": "The old kv-fp8 plan does not establish V0 for both arms. Prepare a new run."}
+        ], "completed_slots": {}}
     arms = check_pairs(plan)
     slots = {}
     blocked = []
@@ -234,8 +295,8 @@ def compare(root):
         try:
             slots[entry["slot"]] = read_slot(root, entry, plan)
         except (OSError, KeyError, TypeError, IndexError, ValueError) as error:
-            failure = root / entry["slot"] / "failure.kind"
-            reason = failure.read_text().strip() if failure.is_file() else str(error)
+            reason = failure_reason(root / entry["slot"], error,
+                                    plan["experiment"] == "kv-fp8" and entry["arm"] == "tuned")
             blocked.append({"slot": entry["slot"], "reason": reason})
     if blocked:
         return {"status": "experiment_blocked", "blocked": blocked, "completed_slots": slots}
@@ -249,7 +310,8 @@ def compare(root):
              for key in baseline[0] if key not in {"device", "command_signature"}}
     from evaluation.tuning_quality import compare_quality
     quality = compare_quality(root / "01-baseline", root / "01-tuned")
-    return {"status": "measured", "factor": plan["factor"], "input_sha256": plan["input_sha256"],
+    return {"status": "measured", "engine": plan.get("engine", "v1"),
+            "factor": plan["factor"], "input_sha256": plan["input_sha256"],
             "arm_values": {arm: values[plan["factor"]] for arm, values in arms.items()},
             "interval_method": "exploratory percentile bootstrap over paired run-level deltas",
             "paired_metrics": stats, "quality": quality, "runs": slots}
@@ -266,14 +328,25 @@ def main(argv=None):
     prep.add_argument("--config", type=Path, default=CONFIG)
     report = commands.add_parser("compare")
     report.add_argument("--run-dir", required=True, type=Path)
+    verify = commands.add_parser("verify-runtime")
+    verify.add_argument("--run-dir", required=True, type=Path)
+    verify.add_argument("--slot", required=True)
     opts = parser.parse_args(argv)
     try:
         if opts.command == "prepare":
             prepare(opts.run_dir, Matrix.model_validate(read_json(opts.config)), opts.experiment, opts.repeats, opts.git_sha)
             result = {"status": "planned"}
-        else:
+        elif opts.command == "compare":
             result = compare(opts.run_dir)
             write_json(opts.run_dir / "comparison.json", result)
+        else:
+            plan = read_json(opts.run_dir / "plan.json")
+            check_pairs(plan)
+            slot = next((entry for entry in plan["slots"] if entry["slot"] == opts.slot), None)
+            if slot is None:
+                raise ValueError("unknown slot")
+            check_runtime(opts.run_dir / opts.slot, slot["server"], plan)
+            result = {"status": "verified"}
         print(json.dumps({"status": result["status"]}))
         return int(result["status"] == "experiment_blocked")
     except (OSError, ValueError, KeyError, TypeError) as error:

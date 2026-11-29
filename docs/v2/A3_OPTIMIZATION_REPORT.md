@@ -6,7 +6,7 @@
 
 ## Матрица
 
-Общая точка — тот же локальный образ vLLM 0.8.5 V1 и те же веса Qwen2.5-0.5B-Instruct, что в A1–A2. Контекст 2048, concurrency клиента 4, 32 измеряемых запроса, четыре запроса прогрева и один измеренный cold запрос в каждом слоте. В baseline FP16, `max_num_seqs=4`, `max_num_batched_tokens=2048`, GPU budget 0,70, KV dtype `auto`, prefix cache выключен, output cap 64. Каждая строка — отдельный эксперимент. [План JSON](../../evaluation/profiles/serving-a3.json)
+Общая точка — тот же локальный образ vLLM 0.8.5 и те же веса Qwen2.5-0.5B-Instruct, что в A1–A2. Движок V1 используется в обычном serving и остальных экспериментах. Для `kv-fp8` в обеих частях используется V0. Контекст 2048, concurrency клиента 4, 32 измеряемых запроса, четыре запроса прогрева и один измеренный cold запрос в каждом слоте. В baseline FP16, `max_num_seqs=4`, `max_num_batched_tokens=2048`, GPU budget 0,70, KV dtype `auto`, prefix cache выключен, output cap 64. Каждая строка — отдельный эксперимент. [План JSON](../../evaluation/profiles/serving-a3.json)
 
 | Эксперимент | Единственное изменение в паре | Что проверять |
 |---|---|---|
@@ -17,9 +17,9 @@
 | `kv-budget` | Доля VRAM 0,70 → 0,62 | Ёмкость KV в токенах, пиковая VRAM, запуск и throughput |
 | `output-budget` | Output cap 64 → 32 | Одинаковые сообщения, разный лимит генерации. Сопоставлять req/s и фактические токены вместе |
 | `dtype-bf16` | Вычислительный dtype FP16 → BF16 с тем же checkpoint | Совместимость при старте, эквивалентность качества, VRAM и latency |
-| `kv-fp8` | Хранение KV cache `auto` → `fp8_e4m3` при FP16 весах | Совместимость ядра, ёмкость KV, точность extraction/contradictions |
+| `kv-fp8` | V0/XFormers в обеих частях, хранение KV cache FP16 (`auto`) → `fp8_e4m3` | Совместимость ядра, ёмкость KV при доступной метрике, точность extraction/contradictions |
 
-KV FP8 относится к данным кеша. Совместимость флага у vLLM 0.8.5 описана upstream, работоспособность сочетания версии, драйвера и RTX проверяется при старте. Квантование весов AWQ — отдельный checkpoint. В A3 он не включён в автоматическую матрицу. Для такого сравнения отдельно зафиксировать ревизии весов и эквивалентность tokenizer/chat template, проверить совместимость и повторить оба теста качества. Прогон 7B на удалённом GPU требует доступного стенда и отдельной матрицы. [Аргументы vLLM 0.8.5](https://docs.vllm.ai/en/v0.8.5/serving/engine_args.html) · [AWQ model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-AWQ)
+Ручной прогон на V1 выявил ошибку `VLLM_USE_V1=1 is not supported with --kv-cache-dtype`. Скрипт подключает отдельный override для `kv-fp8` целиком. В vLLM 0.8.5 V0 принимает `fp8_e4m3` и передаёт dtype в реализацию paged decode XFormers. XFormers закреплён для обеих конфигураций, потому что автоматический выбор backend зависит от KV dtype. Совместимость установленного драйвера и ядер на конкретной RTX подтверждает ручной запуск. AWQ относится к квантованию весов и требует отдельного checkpoint. Прогон 7B на удалённом GPU требует доступного стенда и отдельной матрицы. [Override V0](../../docker-compose.kv-fp8.yml) · [Выбор CUDA backend в vLLM 0.8.5](https://github.com/vllm-project/vllm/blob/v0.8.5/vllm/platforms/cuda.py) · [Реализация XFormers](https://github.com/vllm-project/vllm/blob/v0.8.5/vllm/attention/backends/xformers.py)
 
 ## Команды Git Bash
 
@@ -44,10 +44,12 @@ bash scripts/run-a3.sh prefix-shared prefix-shared-01 3
 
 ```bash
 docker --context "$DOCKER_CONTEXT_A3" compose build api  # только если образ приложения отсутствует
-A3_QUALITY=1 bash scripts/run-a3.sh kv-fp8 kv-fp8-01 3
+A3_QUALITY=1 bash scripts/run-a3.sh kv-fp8 kv-fp8-v0-01 3
 # Повторный анализ уже собранных файлов без Docker и inference
-"$PYTHON" -m evaluation.serving_tuning compare --run-dir results/serving/a3/kv-fp8-01
+"$PYTHON" -m evaluation.serving_tuning compare --run-dir results/serving/a3/kv-fp8-v0-01
 ```
+
+Перед нагрузкой сохраняются фактические аргументы контейнера, две отобранные переменные Docker и startup log. Скрипт подтверждает V0, XFormers, FP16 model dtype и KV dtype конкретного слота. Сравнение перепроверяет эти файлы. При явной ошибке совместимости FP8 `comparison.json` фиксирует `experiment_blocked` с исходной диагностикой, например `fp8_unsupported_by_engine` или `fp8_gpu_kernel_unavailable`. Подготовить новый тег для V0. Слоты предыдущего V1-прогона нельзя переносить в эту пару.
 
 Качество измеряется один раз на конфигурацию после первого нагрузочного слота. Contradictions использует 24 существующих DOCX, тот же промпт, matcher v2 и метрики. Бюджет вывода для проверки качества фиксирован на 512 в обоих вариантах, включая сравнение runtime-квантования. Extraction — отдельный узкий probe из шести синтетических примеров, с точным значением, единицей и буквальной цитатой. Это проверка деградации при переключении параметров. Полноценная document extraction относится к B1. `quality.status=not_measured` означает, что сравнение пригодно для анализа производительности и оставляет качество открытым. Для изменения `output-budget` качество при одинаковом лимите не оценивает влияние обрезания на прикладной ответ. [Существующий benchmark](../../evaluation/benchmark.py) · [Extraction probe](../../evaluation/tuning_quality.py)
 
@@ -72,4 +74,4 @@ docker --context desktop-linux compose -f docker-compose.yml -f docker-compose.s
 
 Для отката кода в `feature/v2-a3` получить SHA коммита A3 через `git log --oneline main..HEAD` и выполнить `git revert <SHA>`. Результаты в `results/serving/a3/` сохраняются отдельно.
 
-Логи для разбора ошибки — `comparison.json`, `plan.json` и `weights-check.log`, а для упавшего слота `startup.log`, `runtime.log`, `runtime-state.json`, `gpu-before.csv`, `benchmark.log`, `failure.kind` и `performance/*/summary.json` при наличии. Для ошибок качества добавить `quality-extraction.log`, `quality-contradictions.log` и сводки. Для падения тестов прислать traceback и итог pytest. Не передавать рабочий `.env`, токены или корпоративные документы.
+Логи для разбора ошибки — `comparison.json`, `plan.json` и `weights-check.log`, а для упавшего слота `startup.log`, `runtime.log`, `runtime.json`, `runtime-engine.env`, `runtime-check.log`, `runtime-state.json`, `gpu-before.csv`, `benchmark.log`, `failure.kind` и `performance/*/summary.json` при наличии. Для ошибок качества добавить `quality-extraction.log`, `quality-contradictions.log` и сводки. Для падения тестов прислать traceback и итог pytest. Не передавать рабочий `.env`, токены или корпоративные документы.

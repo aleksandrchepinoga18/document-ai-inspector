@@ -14,6 +14,6 @@
     "kv-budget": {"factor": "gpu_memory_utilization", "value": 0.62},
     "output-budget": {"factor": "max_output_tokens", "value": 32},
     "dtype-bf16": {"factor": "dtype", "value": "bfloat16"},
-    "kv-fp8": {"factor": "kv_cache_dtype", "value": "fp8_e4m3"}
+    "kv-fp8": {"factor": "kv_cache_dtype", "value": "fp8_e4m3", "engine": "v0"}
   }
 }

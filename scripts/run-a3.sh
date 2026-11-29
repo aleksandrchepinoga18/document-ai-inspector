@@ -18,8 +18,11 @@ if [[ -n "${DOCKER_CONTEXT_A3:-}" ]]; then
   docker_cli+=(--context "$DOCKER_CONTEXT_A3")
 fi
 common=("${docker_cli[@]}" compose --env-file docs/v2/.env.example)
-files=(-f docker-compose.yml -f docker-compose.serving.yml -f docker-compose.benchmark.yml
-       --profile serving --profile benchmark)
+files=(-f docker-compose.yml -f docker-compose.serving.yml -f docker-compose.benchmark.yml)
+if [[ "$1" == kv-fp8 ]]; then
+  files+=(-f docker-compose.kv-fp8.yml)
+fi
+files+=(--profile serving --profile benchmark)
 compose=("${common[@]}" "${files[@]}")
 case "${A3_QUALITY:-0}" in
   0) ;;
@@ -33,7 +36,7 @@ fi
 
 "$python_cmd" -m evaluation.serving_tuning prepare --experiment "$1" --run-dir "$root" \
   --repeats "${3:-3}" --git-sha "$(git rev-parse HEAD)"
-IFS=$'\t' read -r git_sha digest model revision weights_hash < "$root/provenance.tsv"
+IFS=$'\t' read -r git_sha digest model revision weights_hash engine < "$root/provenance.tsv"
 if ! printf '%s  %s\n' "$weights_hash" "$weights" | sha256sum -c - > "$root/weights-check.log" 2>&1; then
   printf 'Local model missing or SHA-256 differs. See weights-check.log.\n' >&2
   exit 2
@@ -79,6 +82,15 @@ while IFS=$'\t' read -r slot seqs arm repeat <&3; do
   id=$("${slot_compose[@]}" ps -q vllm)
   "${docker_cli[@]}" inspect --format '{"Image":{{json .Config.Image}},"Cmd":{{json .Config.Cmd}}}' "$id" \
     > "$directory/runtime.json"
+  if [[ "$engine" == v0 ]]; then
+    "${docker_cli[@]}" inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" \
+      | awk '/^(VLLM_USE_V1|VLLM_ATTENTION_BACKEND)=/' > "$directory/runtime-engine.env"
+    "${slot_compose[@]}" logs --no-color vllm > "$directory/runtime.log" 2>&1
+    if ! "$python_cmd" -m evaluation.serving_tuning verify-runtime --run-dir "$root" --slot "$slot" \
+        > "$directory/runtime-check.log" 2>&1; then
+      break
+    fi
+  fi
   if ! "${slot_compose[@]}" run --rm -T --no-deps benchmark --profile paired-a3 \
       --config "$evidence/workload.json" --output "$evidence/performance" --cold \
       --git-sha "$git_sha" --model "$model" --image-digest "$digest" --model-revision "$revision" \
