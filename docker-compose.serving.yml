@@ -1,0 +1,83 @@
+# Apply explicitly with -f docker-compose.yml -f docker-compose.serving.yml --profile serving.
+services:
+  api:
+    environment:
+      VLLM_BASE_URL: http://vllm:8000/v1
+      VLLM_MODEL: qwen2.5-0.5b-a1
+      VLLM_API_KEY: ""
+      LLM_MAX_TOKENS: "128"
+    networks:
+      - default
+      - inference
+
+  vllm:
+    profiles: [serving]
+    image: vllm/vllm-openai@sha256:6cf9808ca8810fc6c3fd0451c2e7784fb224590d81f7db338e7eaf3c02a33d33
+    platform: linux/amd64
+    pull_policy: never
+    init: true
+    restart: "no"
+    cpus: 2
+    mem_limit: 4g
+    shm_size: 256m
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      VLLM_USE_V1: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - type: bind
+        source: ./models/a1-qwen2.5-0.5b-instruct
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - --model
+      - /model
+      - --served-model-name
+      - qwen2.5-0.5b-a1
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --load-format
+      - safetensors
+      - --dtype
+      - half
+      - --max-model-len
+      - "2048"
+      - --max-num-seqs
+      - "1"
+      - --max-num-batched-tokens
+      - "2048"
+      - --swap-space
+      - "0"
+      - --gpu-memory-utilization
+      - "0.70"
+      - --seed
+      - "42"
+      - --generation-config
+      - vllm
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --disable-log-requests
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 120s
+    networks:
+      - inference
+
+networks:
+  inference:
+    internal: true
