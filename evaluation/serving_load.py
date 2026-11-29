@@ -164,11 +164,13 @@ async def measure_request(client, options, profile, phase, index) -> RequestReco
                             last = time.perf_counter()
                             if first is None:
                                 first = last
+                                result.ttft_seconds = first - started
                             result.content_events += 1
-        if first is not None:
-            result.ttft_seconds = first - started
         if not done or first is None or result.finish_reason not in {"stop", "length"}:
             result.error = "incomplete_stream"
+            return result
+        if result.output_tokens is not None and result.output_tokens > profile.max_output_tokens:
+            result.error = "output_budget_exceeded"
             return result
         if result.output_tokens and result.output_tokens == result.content_events and result.output_tokens > 1:
             result.tpot_seconds = (last - first) / (result.output_tokens - 1)

@@ -1,6 +1,7 @@
 """Optional server and GPU evidence with explicit missing measurements."""
 
 import asyncio
+from contextlib import suppress
 import csv
 import math
 import re
@@ -96,7 +97,8 @@ async def sample_gpu() -> list[dict]:
         output, _ = await asyncio.wait_for(process.communicate(), 3)
     except (TimeoutError, asyncio.CancelledError):
         if process.returncode is None:
-            process.kill()
+            with suppress(ProcessLookupError):
+                process.kill()
         await process.wait()
         if asyncio.current_task().cancelling():
             raise
