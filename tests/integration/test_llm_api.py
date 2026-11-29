@@ -109,6 +109,30 @@ def test_llm_outage_preserves_rules_and_safe_correction(client, monkeypatch):
     assert client.get(report["download_url"]).status_code == 200
 
 
+def test_stopped_vllm_preserves_saved_original_correction_and_report(client, llm_settings):
+    # TCP port zero cannot be a listening endpoint. Exercise the actual LLM subprocess and SDK.
+    llm_settings.vllm_base_url = "http://127.0.0.1:0/v1"
+    llm_settings.llm_timeout_seconds = 2
+    llm_settings.llm_total_timeout_seconds = 30
+    llm_settings.llm_max_retries = 0
+    data = build_document("format_errors")
+    response = upload(client, data, use_llm="true", provider="vllm", auto_fix="true")
+    assert response.status_code == 201, response.text
+    report = response.json()
+    assert report["llm"]["status"] == "failed"
+    assert report["llm"]["error_code"] in {"llm_unavailable", "llm_timeout"}
+    assert report["llm"]["attempts"] == 1
+    assert report["correction"]["status"] == "applied"
+    assert report["metrics"]["rule_finding_count"] == 4
+    assert report["metrics"]["llm_finding_count"] == 0
+    assert client.get(report["report_url"]).json() == report
+    assert client.get(report["original_download_url"]).content == data
+    corrected = client.get(report["download_url"])
+    assert corrected.status_code == 200 and corrected.content != data
+    assert report["original_sha256"] == hashlib.sha256(data).hexdigest()
+    assert report["correction"]["output_sha256"] == hashlib.sha256(corrected.content).hexdigest()
+
+
 def test_ungrounded_response_is_rejected_without_losing_rule_results(client, monkeypatch):
     patch_analysis(monkeypatch, invalid_quote=True)
     response = upload(client, build_document("semantic_conflict"), use_llm="true", provider="vllm")
