@@ -1,0 +1,2 @@
+# Optional DOCX extraction dependencies. Install alongside requirements.txt.
+docling==2.68.0

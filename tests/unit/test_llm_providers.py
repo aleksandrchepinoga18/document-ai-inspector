@@ -45,6 +45,36 @@ def test_each_provider_uses_configured_endpoint_auth_and_generation(llm_settings
         assert provider.model == "gpt://synthetic-folder/synthetic-model/latest"
 
 
+def test_ollama_structured_request_rejection_never_downgrades_to_json_mode(llm_settings):
+    calls = []
+    schema = {"type": "object", "additionalProperties": False}
+
+    def handler(request):
+        calls.append(json.loads(request.content)["response_format"])
+        return httpx.Response(400, json={"error": {"message": "unsupported format"}})
+
+    settings = llm_settings.model_copy(update={"llm_json_mode": False})
+    provider = create_provider("ollama", settings, transport=httpx.MockTransport(handler))
+    with pytest.raises(LLMError) as exc:
+        provider.complete([{"role": "user", "content": "Return JSON"}], response_schema=schema)
+    assert exc.value.code == "llm_request_rejected"
+    assert calls == [{"type": "json_schema", "json_schema": {
+        "name": "structured_response", "strict": True, "schema": schema,
+    }}]
+
+
+@pytest.mark.parametrize("provider_name", ["vllm", "yandex"])
+def test_other_providers_reject_explicit_ollama_schema_mode_without_sending(llm_settings, provider_name):
+    def handler(_request):
+        pytest.fail("Unsupported schema mode reached the network adapter")
+
+    provider = create_provider(provider_name, llm_settings, allow_cloud=True, synthetic_data=True,
+                               transport=httpx.MockTransport(handler))
+    with pytest.raises(LLMError) as exc:
+        provider.complete([{"role": "user", "content": "Return JSON"}], response_schema={"type": "object"})
+    assert exc.value.code == "structured_output_unsupported"
+
+
 @pytest.mark.parametrize("status,code", [(401, "llm_auth_failed"), (403, "llm_auth_failed"),
                                        (404, "llm_model_or_endpoint_not_found"), (429, "llm_quota_or_rate_limit"),
                                        (400, "llm_request_rejected"), (503, "llm_unavailable")])

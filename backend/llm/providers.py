@@ -7,6 +7,7 @@ from datetime import timezone
 from email.utils import parsedate_to_datetime
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,6 +27,15 @@ SECRET_FIELDS = {"ollama_api_key", "vllm_api_key", "yandex_api_key"}
 class ProviderReply:
     content: str
     attempts: int
+
+
+class CompletionProvider(Protocol):
+    """Task-neutral completion interface, including providers with their own transport."""
+
+    model: str
+
+    def complete(self, chat_messages: list[dict[str, str]], *,
+                 budget: float | None = None, response_schema: dict[str, Any] | None = None) -> ProviderReply: ...
 
 
 class LLMProvider(ABC):
@@ -95,7 +105,23 @@ class CompatibleProvider(LLMProvider):
         self.transport = transport
 
     def analyze(self, fragments: list[Fragment]) -> ProviderReply:
-        deadline = time.monotonic() + self.settings.llm_total_timeout_seconds
+        return self.complete(messages(fragments))
+
+    def complete(self, chat_messages: list[dict[str, str]], *, budget: float | None = None,
+                 response_schema: dict[str, Any] | None = None) -> ProviderReply:
+        """Shared transport for tasks with independent prompts and validation."""
+        options = {"response_format": {"type": "json_object"}} if self.settings.llm_json_mode else {}
+        if response_schema is not None:
+            if self.name != "ollama":
+                raise LLMError("structured_output_unsupported", "Режим JSON Schema доступен только в адаптере Ollama.")
+            options["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "structured_response", "strict": True, "schema": response_schema},
+            }
+        deadline = time.monotonic() + min(
+            self.settings.llm_total_timeout_seconds, budget if budget is not None
+            else self.settings.llm_total_timeout_seconds,
+        )
         http_client = httpx.Client(
             timeout=self.settings.llm_timeout_seconds, transport=self.transport,
             follow_redirects=False, trust_env=False,
@@ -111,9 +137,8 @@ class CompatibleProvider(LLMProvider):
                 if remaining <= 0:
                     raise LLMError("llm_timeout", "Истекло время LLM-анализа.", attempts=attempt - 1)
                 try:
-                    options = {"response_format": {"type": "json_object"}} if self.settings.llm_json_mode else {}
                     response = client.chat.completions.create(
-                        model=self.model, messages=messages(fragments),
+                        model=self.model, messages=chat_messages,
                         temperature=self.settings.llm_temperature, max_tokens=self.settings.llm_max_tokens,
                         timeout=min(self.settings.llm_timeout_seconds, remaining), **options,
                     )
@@ -169,7 +194,7 @@ class YandexProvider(CompatibleProvider):
     name = "yandex"
 
 
-def create_provider(name: str, settings: Settings, **kwargs) -> LLMProvider:
+def create_provider(name: str, settings: Settings, **kwargs) -> CompatibleProvider:
     classes = {"ollama": OllamaProvider, "vllm": VLLMProvider, "yandex": YandexProvider}
     if name not in classes:
         raise LLMError("unknown_provider", "Неизвестный LLM-провайдер.")
