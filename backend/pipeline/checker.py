@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from backend.core.config import Settings
+from backend.core.process import processing_environment
 from backend.core.schemas import DocumentReport, Preview, RuleProfile, LLMAnalysis
 from backend.documents.errors import DocumentError
 from backend.documents.renderer import render_pdf as convert_pdf
@@ -46,7 +47,7 @@ def check_document(data: bytes, filename: str, profile: RuleProfile, settings: S
             [sys.executable, "-m", "backend.pipeline.worker"],
             input=json.dumps(request, ensure_ascii=True), capture_output=True,
             text=True, encoding="utf-8", cwd=PROJECT_ROOT,
-            timeout=settings.processing_timeout_seconds, check=False,
+            timeout=settings.processing_timeout_seconds, check=False, env=processing_environment(),
         )
         if completed.returncode != 0:
             raise DocumentError("worker_failed", "Процесс проверки завершился с ошибкой.", 500)

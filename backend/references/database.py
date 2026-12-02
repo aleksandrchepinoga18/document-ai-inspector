@@ -1,0 +1,80 @@
+"""Registry database setup without importing the driver until C1 is enabled."""
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError, SQLAlchemyError
+from sqlalchemy.orm import sessionmaker
+
+
+MIGRATOR_ROLE = "c1_migrator"
+RUNTIME_ROLE = "c1_runtime"
+IDENTITY_OVERRIDES = {"user", "role", "dbname", "service", "servicefile", "options"}
+TABLES = (
+    "reference_documents", "reference_versions", "reference_extractions", "reference_parameters",
+    "reference_evidence", "reference_lifecycle_events", "reference_schema_revision",
+)
+
+
+def postgres_url(value: str, *, role: str | None = None) -> URL:
+    try:
+        url = make_url(value)
+    except (ArgumentError, ValueError):
+        raise ValueError("Invalid reference database URL.") from None
+    if url.drivername != "postgresql+psycopg" or not url.database:
+        raise ValueError("Reference registry requires a postgresql+psycopg DSN with a database.")
+    if role and (url.username != role or IDENTITY_OVERRIDES & url.query.keys()):
+        raise ValueError(f"Reference registry requires the {role} database role.")
+    return url
+
+
+def create_registry_engine(value: str, *, role: str | None = None):
+    return create_engine(postgres_url(value, role=role), pool_pre_ping=True, hide_parameters=True)
+
+
+def registry_sessions(engine):
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+def verify_migrator(conn) -> None:
+    if conn.scalar(text("SELECT current_user = :role AND session_user = current_user"), {"role": MIGRATOR_ROLE}) is not True:
+        raise RuntimeError("Reference registry requires a dedicated migrator connection.")
+
+
+def verify_runtime_role(engine) -> None:
+    """Refuse an elevated or unprovisioned runtime connection."""
+    try:
+        with engine.connect() as conn:
+            allowed = conn.scalar(text("""
+                SELECT current_user = :role AND session_user = current_user
+                    AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
+                        OR r.rolbypassrls OR r.rolinherit)
+                    AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)
+                    AND current_setting('session_replication_role') = 'origin'
+                    AND NOT has_parameter_privilege('session_replication_role', 'SET,ALTER SYSTEM')
+                    AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
+                    AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))
+                    AND EXISTS (
+                        SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                        JOIN pg_roles owner ON owner.oid = p.proowner
+                        WHERE n.nspname = 'public' AND p.proname = 'reference_version_guard'
+                            AND p.prosecdef AND owner.rolname = :migrator AND n.nspowner = owner.oid
+                    )
+                    AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = 'public' AND CAST(c.relname AS text) = ANY(:tables)) = :table_count
+                    AND NOT EXISTS (
+                        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = 'public' AND CAST(c.relname AS text) = ANY(:tables)
+                        AND (c.relowner = r.oid OR has_table_privilege(c.oid, 'TRUNCATE,TRIGGER')
+                            OR (c.relname <> 'reference_schema_revision' AND NOT has_table_privilege(c.oid, 'SELECT'))
+                            OR (c.relname IN ('reference_lifecycle_events', 'reference_schema_revision')
+                                AND has_any_column_privilege(c.oid, 'INSERT'))
+                            OR (c.relname NOT IN ('reference_documents', 'reference_versions')
+                                AND (has_any_column_privilege(c.oid, 'UPDATE') OR has_table_privilege(c.oid, 'DELETE'))))
+                    )
+                FROM pg_roles r WHERE r.rolname = current_user
+            """), {"role": RUNTIME_ROLE, "migrator": MIGRATOR_ROLE,
+                   "tables": list(TABLES), "table_count": len(TABLES)})
+    except SQLAlchemyError:
+        raise RuntimeError("Reference registry runtime validation failed.") from None
+    if not allowed:
+        raise RuntimeError("Reference registry requires a migrated database and a restricted runtime role.")

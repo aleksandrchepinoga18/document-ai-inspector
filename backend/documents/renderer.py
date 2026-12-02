@@ -11,6 +11,7 @@ import pymupdf
 from lxml import etree
 
 from backend.core.config import Settings
+from backend.core.process import processing_environment
 from backend.documents.errors import DocumentError
 from backend.documents.parser import parse_document
 from backend.documents.security import safe_xml, validate_docx
@@ -57,7 +58,8 @@ def reject_active_content(data: bytes, settings: Settings) -> None:
 def run_libreoffice(command: list[str], timeout: float) -> int:
     options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NO_WINDOW}
     process = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options,
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=processing_environment(), **options,
     )
     try:
         return process.wait(timeout=timeout)
