@@ -2,6 +2,9 @@
 *
 !Dockerfile
 !requirements.txt
+!requirements.in
+!requirements-b1.txt
+!requirements-c1.txt
 !pytest.ini
 !backend/
 !backend/**

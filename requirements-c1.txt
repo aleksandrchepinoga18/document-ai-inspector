@@ -1,0 +1,2 @@
+# Optional PostgreSQL driver. SQLAlchemy and Alembic come from requirements.txt.
+psycopg[binary]==3.2.13
