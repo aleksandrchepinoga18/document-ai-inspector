@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     libreoffice_binary: str = "libreoffice"
     processing_timeout_seconds: int = Field(default=120, ge=1, le=600)
     data_dir: Path = Path("results")
+    reference_database_url: SecretStr = Field(default=SecretStr(""), exclude=True)
+    reference_storage_dir: Path = Path("results/reference-originals")
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     max_zip_entries: int = Field(default=1000, ge=1, le=10000)
     max_uncompressed_bytes: int = Field(default=100 * 1024 * 1024, ge=1024)

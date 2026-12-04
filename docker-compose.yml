@@ -97,6 +97,88 @@ services:
       retries: 12
       start_period: 60s
 
+  reference-db:
+    image: postgres:16
+    profiles: [references]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REFERENCE_DB_PORT:-15432}:5432"
+    environment:
+      POSTGRES_DB: ${REFERENCE_DB_NAME:-inspector_refs}
+      POSTGRES_USER: ${REFERENCE_DB_USER:-inspector_refs}
+      POSTGRES_PASSWORD: ${REFERENCE_DB_PASSWORD:-}
+    volumes:
+      - reference_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrations:
+    image: document-ai-inspector:c1-migrations
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrations
+    init: true
+    profiles: [references]
+    restart: "no"
+    depends_on:
+      reference-db:
+        condition: service_healthy
+    environment:
+      REFERENCE_DATABASE_URL: ${REFERENCE_MIGRATION_DATABASE_URL:-}
+    command:
+      - sh
+      - -ec
+      - >-
+        python -m alembic -c backend/references/alembic.ini upgrade head
+        && python -m backend.references.roles grant-runtime
+
+  references-api:
+    image: document-ai-inspector:c1
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: references
+    init: true
+    profiles: [references]
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -ec
+      - >-
+        test -n "$${REFERENCE_DATABASE_URL}"
+        && exec python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers
+    ports:
+      - "127.0.0.1:18001:8000"
+    environment:
+      REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:-}
+      REFERENCE_STORAGE_DIR: /app/results/reference-originals
+      DATA_DIR: /app/results/inspection
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-}
+      VLLM_MODEL: ${VLLM_MODEL:-}
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+      LLM_TOTAL_TIMEOUT_SECONDS: ${LLM_TOTAL_TIMEOUT_SECONDS:-45}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
+    volumes:
+      - reference_originals:/app/results
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
 volumes:
   mlflow_data:
   documents_data:
+  reference_db_data:
+  reference_originals:

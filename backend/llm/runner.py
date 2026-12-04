@@ -1,13 +1,13 @@
 """Hard LLM deadline independent from the completed deterministic worker."""
 
 import json
-import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from backend.core.config import Settings
+from backend.core.process import processing_environment
 from backend.core.schemas import Finding, LLMAnalysis
 from backend.documents.errors import DocumentError
 from backend.llm.prompts import PROMPT_VERSION
@@ -38,7 +38,7 @@ def run_llm_analysis(original: Path, settings: Settings, provider: str, *, allow
     safe_settings = settings.model_dump(mode="json", exclude=SECRET_FIELDS)
     request = {"original_path": str(original), "settings": safe_settings, "provider": provider,
                "allow_cloud": allow_cloud, "synthetic_data": synthetic_data}
-    environment = {name: value for name, value in os.environ.items() if name.lower() not in SECRET_FIELDS}
+    environment = {name: value for name, value in processing_environment().items() if name.lower() not in SECRET_FIELDS}
     selected_key = provider + "_api_key"
     environment[selected_key.upper()] = getattr(settings, selected_key).get_secret_value()
     try:
