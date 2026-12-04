@@ -4,7 +4,9 @@
 !requirements.txt
 !requirements.in
 !requirements-b1.txt
+!requirements-b1-cpu.txt
 !requirements-c1.txt
+!requirements-c1-migrations.txt
 !pytest.ini
 !backend/
 !backend/**

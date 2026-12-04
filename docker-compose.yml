@@ -8,15 +8,6 @@ x-app: &app
   init: true
   restart: unless-stopped
 
-x-reference-app: &reference-app
-  image: document-ai-inspector:c1
-  build:
-    context: .
-    dockerfile: Dockerfile
-    target: references
-  init: true
-  profiles: [references]
-
 services:
   api:
     <<: *app
@@ -125,7 +116,13 @@ services:
       retries: 12
 
   migrations:
-    <<: *reference-app
+    image: document-ai-inspector:c1-migrations
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrations
+    init: true
+    profiles: [references]
     restart: "no"
     depends_on:
       reference-db:
@@ -140,7 +137,13 @@ services:
         && python -m backend.references.roles grant-runtime
 
   references-api:
-    <<: *reference-app
+    image: document-ai-inspector:c1
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: references
+    init: true
+    profiles: [references]
     restart: unless-stopped
     depends_on:
       migrations:

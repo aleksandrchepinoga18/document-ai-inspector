@@ -8,8 +8,19 @@ from backend.core.config import Settings
 from backend.main import create_app
 
 
-def test_health_returns_exact_contract():
-    with TestClient(create_app()) as client:
+def test_health_returns_exact_contract(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text(
+        "REFERENCE_DATABASE_URL=invalid-test-dsn\nMAX_UPLOAD_BYTES=invalid\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("REFERENCE_DATABASE_URL", raising=False)
+    monkeypatch.delenv("MAX_UPLOAD_BYTES", raising=False)
+    # Exercise a fresh settings load if the app factory falls back to its default.
+    monkeypatch.setattr("backend.main.get_settings", Settings)
+
+    settings = Settings(_env_file=None, reference_database_url="")
+    with TestClient(create_app(settings)) as client:
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}

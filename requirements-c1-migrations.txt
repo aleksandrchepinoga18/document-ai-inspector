@@ -1,0 +1,7 @@
+# Alembic and settings use the same versions as the application.
+-c requirements.in
+-r requirements-c1.txt
+alembic==1.20.1
+pydantic
+pydantic-settings
+sqlalchemy

@@ -76,7 +76,7 @@ Bootstrap создаёт роли без SUPERUSER, CREATEDB, CREATEROLE, REPLIC
 
 ## Запуск Compose
 
-Цепочка `reference-db → migrations → references-api` входит только в профиль `references`. Мигратор ждёт TCP healthcheck PostgreSQL, запускает Alembic, выдаёт runtime-права и завершается. API ждёт его успешного выхода и подключается своей ролью. Контейнер API получает только runtime DSN. Базовые API, Streamlit, MLflow и vLLM используют прежний стек. Оригиналы хранятся в отдельном named volume, БД сохраняет прежний `reference_db_data`. Образ C1 собирается отдельным target из того же Dockerfile и устанавливает psycopg и Docling вместе с зависимостями B1. [Порядок запуска Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+Цепочка `reference-db → migrations → references-api` входит только в профиль `references`. Мигратор ждёт TCP healthcheck PostgreSQL, запускает Alembic, выдаёт runtime-права и завершается. API ждёт его успешного выхода и подключается своей ролью. Контейнер API получает только runtime DSN. Базовые API, Streamlit, MLflow и vLLM используют прежний стек. Оригиналы хранятся в отдельном named volume, БД сохраняет прежний `reference_db_data`. Target `migrations` содержит зависимости и код для Alembic и настройки ролей. Target `references` содержит драйвер PostgreSQL и зависимости B1, включая Docling для извлечения из DOCX. Эти образы можно собрать по отдельности. [Порядок запуска Compose](https://docs.docker.com/compose/how-tos/startup-order/)
 
 ## Ручная приёмка из Git Bash
 
@@ -107,12 +107,19 @@ REFERENCE_DATABASE_URL=$(c1_dsn c1_runtime REFERENCE_RUNTIME_PASSWORD reference-
 export REFERENCE_BOOTSTRAP_DATABASE_URL REFERENCE_MIGRATION_DATABASE_URL REFERENCE_DATABASE_URL
 unset REFERENCE_MIGRATOR_PASSWORD REFERENCE_RUNTIME_PASSWORD
 
-docker compose --profile references up -d --wait reference-db
+docker compose --progress plain --profile references build migrations
+docker compose --profile references up -d --wait --no-build reference-db
 docker compose --profile references run --rm --no-deps \
   -e REFERENCE_BOOTSTRAP_DATABASE_URL -e REFERENCE_MIGRATION_DATABASE_URL -e REFERENCE_DATABASE_URL \
   migrations python -m backend.references.roles prepare
 unset REFERENCE_BOOTSTRAP_DATABASE_URL
-docker compose --profile references up -d references-api
+
+# Отдельная сборка API с Docling и официальными CPU-колёсами PyTorch.
+docker compose --progress plain --profile references build references-api
+docker run --rm --pull=never --network none document-ai-inspector:c1 python -m pip check
+docker run --rm --pull=never --network none -e HF_HUB_OFFLINE=1 document-ai-inspector:c1 \
+  python -m pytest -m external tests/integration/test_b1_extraction.py::test_b1_docling_real_conversion
+docker compose --profile references up -d --no-build references-api
 docker compose --profile references ps -a reference-db migrations references-api
 curl -fsS http://127.0.0.1:18001/health
 ```

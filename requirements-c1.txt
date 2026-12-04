@@ -1,2 +1,2 @@
-# Optional PostgreSQL driver. SQLAlchemy and Alembic come from requirements.txt.
+# PostgreSQL driver shared by the API and the standalone C1 migrator.
 psycopg[binary]==3.2.13
