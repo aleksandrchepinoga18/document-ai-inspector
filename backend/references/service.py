@@ -59,6 +59,15 @@ def require_draft(item: DocumentVersion) -> None:
         raise DocumentError("reference_version_frozen", "Операция доступна только для черновика.", 409)
 
 
+def preferred_extraction(session, version_id: UUID) -> Extraction | None:
+    return session.scalar(
+        select(Extraction).where(Extraction.version_id == version_id, Extraction.usable).order_by(
+            case((Extraction.status == "completed", 0), else_=1),
+            Extraction.created_at.desc(), Extraction.id,
+        ).limit(1)
+    )
+
+
 def parameter_rows(result) -> list[ExtractedParameter]:
     sources = {source.id: source for source in result.sources}
     aliases = {source_id: ref for ref, source_id in result.source_refs.items()}
@@ -222,15 +231,12 @@ class ReferenceRegistry:
     def parameters(self, version_id: UUID, extraction_id: UUID | None = None) -> Extraction:
         with self.sessions() as session:
             version(session, version_id)
-            query = select(Extraction).where(Extraction.version_id == version_id)
             if extraction_id is None:
-                query = query.where(Extraction.usable).order_by(
-                    case((Extraction.status == "completed", 0), else_=1),
-                    Extraction.created_at.desc(), Extraction.id,
-                ).limit(1)
+                item = preferred_extraction(session, version_id)
             else:
-                query = query.where(Extraction.id == extraction_id)
-            item = session.scalar(query)
+                item = session.scalar(
+                    select(Extraction).where(Extraction.version_id == version_id, Extraction.id == extraction_id),
+                )
             if item is None:
                 raise DocumentError("reference_extraction_not_found", "Результат извлечения не найден.", 404)
             return item

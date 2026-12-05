@@ -32,15 +32,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     if dsn:
         from backend.api.references import router as reference_router
+        from backend.api.retrieval import router as retrieval_router
         from backend.references.database import RUNTIME_ROLE, create_registry_engine, registry_sessions, verify_runtime_role
         from backend.references.service import ReferenceRegistry
         from backend.references.storage import LocalOriginalStorage
 
         engine = create_registry_engine(dsn, role=RUNTIME_ROLE)
+        application.state.reference_primary = engine
         application.state.reference_registry = ReferenceRegistry(
             registry_sessions(engine), LocalOriginalStorage(settings.reference_storage_dir), settings,
         )
         application.include_router(reference_router)
+        application.include_router(retrieval_router)
 
     @application.exception_handler(DocumentError)
     async def document_error(request: Request, exc: DocumentError):

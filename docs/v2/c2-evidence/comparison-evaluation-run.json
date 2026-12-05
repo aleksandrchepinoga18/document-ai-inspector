@@ -1,0 +1,2803 @@
+{
+  "qdrant_version": "1.18.3",
+  "ollama_version": "0.40.19",
+  "embedding_version": "nomic-embed-text:latest@sha256:0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+  "rrf_k": 60,
+  "rrf_weights": [
+    "0.5",
+    "0.5"
+  ],
+  "approvals": [
+    {
+      "key": "spec_r1",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+      "version_id": "a8e33c7c-fa51-416e-86b6-8a137f671eba",
+      "revision": "r1",
+      "source_sha256": "a320f0fd890a632ffe66f02ea8923e90d04c3722e220f0a308a3cf2756899713",
+      "extraction_id": "c6e39bb2-0172-4e21-98a5-fce79dba0cae",
+      "ms": {
+        "upload": 47.9884000014863,
+        "b1": 645.1273999991827,
+        "approval": 14.246200000343379,
+        "policy": 159.69989999575773
+      }
+    },
+    {
+      "key": "spec_r2",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+      "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+      "revision": "r2",
+      "source_sha256": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+      "extraction_id": "a44b1d34-f21d-4296-8ebc-b4dc9cebe614",
+      "ms": {
+        "upload": 43.31899999669986,
+        "b1": 119.74790000385838,
+        "approval": 10.021099995356053,
+        "policy": 2.9423000014503486
+      }
+    },
+    {
+      "key": "annex",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+      "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+      "revision": "r1",
+      "source_sha256": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+      "extraction_id": "47469e07-a3ea-43c0-845d-ef1e14a0ebc4",
+      "ms": {
+        "upload": 44.20920000120532,
+        "b1": 103.703000000678,
+        "approval": 6.454499998653773,
+        "policy": 3.3814999987953342
+      }
+    },
+    {
+      "key": "conflict",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "7dca23bd-9101-4776-b3da-28867363d77a",
+      "version_id": "2e9bc579-25a8-4445-8447-49cf20cc7497",
+      "revision": "r1",
+      "source_sha256": "216978cac299f1e8be6206d0ff8f8b46b6371a78cfb5edf8e3abf579964b13a5",
+      "extraction_id": "e9004c8f-aa45-4814-9efc-4fc04a8e7ccc",
+      "ms": {
+        "upload": 44.0734000003431,
+        "b1": 104.63399999571266,
+        "approval": 11.869100002513733,
+        "policy": 3.814399999100715
+      }
+    },
+    {
+      "key": "current",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "caa30f6c-1ea5-4640-9379-725547efea1d",
+      "version_id": "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+      "revision": "r1",
+      "source_sha256": "e7c6b3031acfbdee4eef15826bf5db7d55ae1bf012393576094d4776e856f140",
+      "extraction_id": "cd7983b8-858e-4d6d-95b2-c9d7268b9c3b",
+      "ms": {
+        "upload": 37.92750000138767,
+        "b1": 105.12989999551792,
+        "approval": 5.805200002214406,
+        "policy": 3.2629000052111223
+      }
+    },
+    {
+      "key": "exclude",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "c2439c60-60da-4473-b294-38819a250593",
+      "version_id": "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+      "revision": "r1",
+      "source_sha256": "e8738e8226985bb006f9e8ba40d8716d786a1994e49bab9710f7f8e1c7c6ba18",
+      "extraction_id": "b5ebbfb7-30c0-42df-82cc-46c1b4640e77",
+      "ms": {
+        "upload": 37.09109999908833,
+        "b1": 99.00990000460297,
+        "approval": 5.9636000005411915,
+        "policy": 3.412999998545274
+      }
+    },
+    {
+      "key": "lookalike",
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "document_id": "727ffa06-226d-4454-b1ec-cb3d80862ab7",
+      "version_id": "4c75d843-dab1-4254-8d16-4e10611626ed",
+      "revision": "r1",
+      "source_sha256": "ab973d27cc611c91efdca4ebf8bd19d66f302c76f729d2b12a143c53b429830f",
+      "extraction_id": "e143ea02-7867-491e-994e-61902b3e875c",
+      "ms": {
+        "upload": 43.491100004757755,
+        "b1": 115.36299999715993,
+        "approval": 11.554699995031115,
+        "policy": 2.7706999971996993
+      }
+    },
+    {
+      "key": "foreign",
+      "project_id": "efbacad5-fcb2-438f-ac62-68b65bd321d4",
+      "document_id": "cc8fb421-3388-4a67-b993-2413b76a0d29",
+      "version_id": "927f6f66-fa5b-467a-9197-78270c95c344",
+      "revision": "r1",
+      "source_sha256": "d7183a71b1b666ea52e42784477d3f4853e33c1c26ac8587f8d22d0ec1f2bf52",
+      "extraction_id": "7b546c98-d462-4377-ba57-fb2a395cd27a",
+      "ms": {
+        "upload": 36.685099999886006,
+        "b1": 106.93819999869447,
+        "approval": 6.722600002831314,
+        "policy": 1.7401000004610978
+      }
+    }
+  ],
+  "generations": [
+    {
+      "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+      "collection": "reference_chunks_16101bb6ce264733a5a939ca90b794c4_gb093b6505b40d4bb816c30c1_485bc02b4150",
+      "points": 12,
+      "changed": true,
+      "ms": {
+        "total": 1130.3737000052934,
+        "embedding_http": 402.558499998122
+      },
+      "manifest": {
+        "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+        "embedding_version": "nomic-embed-text:latest@sha256:0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+        "embedding_dimension": 768,
+        "embedding_deployment": "d0682d916fc46057484dc2d54fbe84416968982c1bd8aa5edf944cfd4d28a7ae",
+        "dense_distance": "Cosine",
+        "point_count": 12,
+        "embedding_signature": "edf57f4f842394fcbee61ada92e48f8ac80aecba6b4664bacac30d255d158a27",
+        "parser_version": "c1-ooxml-v1",
+        "chunker_version": "c2-chunks-v1",
+        "tokenizer_version": "technical-nfc-v1",
+        "index_config_version": "project-sparse-bm25-v2",
+        "vocabulary": [
+          "0,022",
+          "2",
+          "22–24",
+          "23–25",
+          "24",
+          ":",
+          "a",
+          "a-010/20",
+          "ip54",
+          "ip67",
+          "v",
+          "артикул",
+          "более",
+          "вращения",
+          "до",
+          "защиты",
+          "кв",
+          "максимальный",
+          "напряжение",
+          "не",
+          "от",
+          "применяется",
+          "разъёма",
+          "степень",
+          "ток",
+          "частота"
+        ],
+        "vocabulary_sha256": "328501156c9be577ee4dd6b64203afa99657284f9d97489353b30a4ec4372e6b",
+        "bm25": {
+          "k1": 1.2,
+          "b": 0.75,
+          "avgdl": 6.583333333333333,
+          "idf": "qdrant"
+        },
+        "fingerprint": "b093b6505b40d4bb816c30c1db58f67e7bbeb49c8190b450a9285f545d7b77a0"
+      }
+    },
+    {
+      "project_id": "efbacad5-fcb2-438f-ac62-68b65bd321d4",
+      "collection": "reference_chunks_efbacad5fcb2438fac6268b65bd321d4_gb49a772009e0a4c62ccefa70_805c41dd81c2",
+      "points": 2,
+      "changed": true,
+      "ms": {
+        "total": 435.80669999937527,
+        "embedding_http": 52.68849999993108
+      },
+      "manifest": {
+        "project_id": "efbacad5-fcb2-438f-ac62-68b65bd321d4",
+        "embedding_version": "nomic-embed-text:latest@sha256:0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+        "embedding_dimension": 768,
+        "embedding_deployment": "d0682d916fc46057484dc2d54fbe84416968982c1bd8aa5edf944cfd4d28a7ae",
+        "dense_distance": "Cosine",
+        "point_count": 2,
+        "embedding_signature": "edf57f4f842394fcbee61ada92e48f8ac80aecba6b4664bacac30d255d158a27",
+        "parser_version": "c1-ooxml-v1",
+        "chunker_version": "c2-chunks-v1",
+        "tokenizer_version": "technical-nfc-v1",
+        "index_config_version": "project-sparse-bm25-v2",
+        "vocabulary": [
+          "12",
+          ":",
+          "v",
+          "напряжение"
+        ],
+        "vocabulary_sha256": "b7343942f2d0423bdd756e4e64ff8dfb7d1cd57e2861dfaf1719b1787ca0591c",
+        "bm25": {
+          "k1": 1.2,
+          "b": 0.75,
+          "avgdl": 4.5,
+          "idf": "qdrant"
+        },
+        "fingerprint": "b49a772009e0a4c62ccefa7016ffa8698e86420a4fd9683a517f8f4d00cde1fd"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "key": "M01",
+      "scenario": "Верхняя граница напряжения и действующая редакция",
+      "expected": "match",
+      "actual": "match",
+      "reason": "within_allowed_values",
+      "input_version_id": "cd8e6137-9712-4c2e-beb1-68ab413d9c55",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "8db1af7d-3fad-4f91-b849-a59c9ae02153",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+        "name": "Напряжение",
+        "raw_value": "24 V",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 16
+            },
+            "text": "Напряжение: 24 V"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24",
+            "high": "24",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "match",
+        "reason": "within_allowed_values",
+        "rule": "range",
+        "references": [
+          {
+            "version": {
+              "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+              "policy_revision": 1,
+              "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "от 0,022 кВ до 24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 31
+                },
+                "text": "Напряжение: от 0,022 кВ до 24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 38.58020000188844,
+        "b1": 101.45429999829503,
+        "comparison": 779.8263000004226,
+        "postgres_sql": 33.656599996902514,
+        "qdrant_query": 53.18229999829782,
+        "embedding_http": 42.84430000552675,
+        "retrieval": 630.2395000020624,
+        "total": 920.3756999995676
+      }
+    },
+    {
+      "key": "M02",
+      "scenario": "Нижняя граница и пересчёт мВ",
+      "expected": "match",
+      "actual": "match",
+      "reason": "within_allowed_values",
+      "input_version_id": "c6235afc-2548-4875-a056-7590f64efbe2",
+      "input_sha256": "552a87f15435b11553f9d0a1a31e226f8131a214d5c3cb31675c84278fba82d5",
+      "input_extraction_id": "332b69b8-5ce4-4a8e-9d2b-291f24379092",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "22000 мВ",
+          "normalized_value": {
+            "kind": "number",
+            "value": "22"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 22000 мВ",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 20,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "552a87f15435b11553f9d0a1a31e226f8131a214d5c3cb31675c84278fba82d5",
+        "name": "Напряжение",
+        "raw_value": "22000 мВ",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "22000 мВ",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 20
+            },
+            "text": "Напряжение: 22000 мВ"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "22",
+            "high": "22",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "match",
+        "reason": "within_allowed_values",
+        "rule": "range",
+        "references": [
+          {
+            "version": {
+              "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+              "policy_revision": 1,
+              "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "от 0,022 кВ до 24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 31
+                },
+                "text": "Напряжение: от 0,022 кВ до 24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 41.466100003162865,
+        "b1": 106.3741999969352,
+        "comparison": 880.7982999933301,
+        "postgres_sql": 36.72530000767438,
+        "qdrant_query": 53.45390000002226,
+        "embedding_http": 67.20829999540001,
+        "retrieval": 729.9275999976089,
+        "total": 1029.158199999074
+      }
+    },
+    {
+      "key": "M03",
+      "scenario": "Ток ровно на пределе",
+      "expected": "match",
+      "actual": "match",
+      "reason": "within_allowed_values",
+      "input_version_id": "c98eae5f-8bb5-47b0-b2c9-af08c27a0a9d",
+      "input_sha256": "55a5a2b14b536f6a467de4fe64a2c571d4b174838c3b1f75343019edeb752230",
+      "input_extraction_id": "e2ed3ba0-af88-46a6-a592-41fb552ba597",
+      "input_verified_fields": [
+        {
+          "name": "Максимальный ток",
+          "raw_value": "2000 мА",
+          "normalized_value": {
+            "kind": "number",
+            "value": "2"
+          },
+          "unit": "A",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Максимальный ток: 2000 мА",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 25,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "bound_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "retrieved_versions": [
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "55a5a2b14b536f6a467de4fe64a2c571d4b174838c3b1f75343019edeb752230",
+        "name": "Максимальный ток",
+        "raw_value": "2000 мА",
+        "claim": {
+          "name": "Максимальный ток",
+          "raw_value": "2000 мА",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 25
+            },
+            "text": "Максимальный ток: 2000 мА"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "2",
+            "high": "2",
+            "unit": "A",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "match",
+        "reason": "within_allowed_values",
+        "rule": "maximum",
+        "references": [
+          {
+            "version": {
+              "version_id": "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+              "policy_revision": 1,
+              "document_id": "caa30f6c-1ea5-4640-9379-725547efea1d",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "e7c6b3031acfbdee4eef15826bf5db7d55ae1bf012393576094d4776e856f140",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Максимальный ток",
+              "raw_value": "не более 2 A",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 30
+                },
+                "text": "Максимальный ток: не более 2 A"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "maximum",
+              "interval": {
+                "low": null,
+                "high": "2",
+                "unit": "A",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "maximum"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 37.14880000188714,
+        "b1": 106.46819999965373,
+        "comparison": 826.9991000051959,
+        "postgres_sql": 32.844299988937564,
+        "qdrant_query": 53.2695000001695,
+        "embedding_http": 108.19399999309098,
+        "retrieval": 716.389799999888,
+        "total": 971.3083999959053
+      }
+    },
+    {
+      "key": "M04",
+      "scenario": "Точный код IP67",
+      "expected": "match",
+      "actual": "match",
+      "reason": "same_identifier",
+      "input_version_id": "a842a8c6-94fd-4b40-90ef-cb05c281bfd0",
+      "input_sha256": "75f59211b79ead35a8b8041d219127941b45ed5ba22e314227991838ca7704a5",
+      "input_extraction_id": "32750062-74b2-4e6c-bb3a-40503a452f11",
+      "input_verified_fields": [
+        {
+          "name": "Степень защиты",
+          "raw_value": "IP67",
+          "normalized_value": {
+            "kind": "text",
+            "value": "IP67"
+          },
+          "unit": null,
+          "limit": "unspecified",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Степень защиты: IP67",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 20,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b"
+      ],
+      "retrieved_versions": [
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "75f59211b79ead35a8b8041d219127941b45ed5ba22e314227991838ca7704a5",
+        "name": "Степень защиты",
+        "raw_value": "IP67",
+        "claim": {
+          "name": "Степень защиты",
+          "raw_value": "IP67",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 20
+            },
+            "text": "Степень защиты: IP67"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact_identifier",
+          "interval": null,
+          "identifier": "IP67"
+        },
+        "status": "match",
+        "reason": "same_identifier",
+        "rule": "exact_identifier",
+        "references": [
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Степень защиты",
+              "raw_value": "IP67",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 20,
+                  "end": 40
+                },
+                "text": "Степень защиты: IP67"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "exact_identifier",
+              "interval": null,
+              "identifier": "IP67"
+            },
+            "rule": "exact_identifier"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 39.72100000100909,
+        "b1": 109.0838000018266,
+        "comparison": 786.792200000491,
+        "postgres_sql": 29.688199974771123,
+        "qdrant_query": 49.59009999583941,
+        "embedding_http": 111.83660000097007,
+        "retrieval": 690.8731000003172,
+        "total": 936.2002999987453
+      }
+    },
+    {
+      "key": "V01",
+      "scenario": "Превышение диапазона напряжения",
+      "expected": "mismatch",
+      "actual": "mismatch",
+      "reason": "outside_allowed_values",
+      "input_version_id": "b6462f91-96e5-42e2-b4b7-070f629fff0f",
+      "input_sha256": "b89917cdd56f3537b3e750791e46c3e2e09507b7d6526c549f4a2c4cca23e54a",
+      "input_extraction_id": "f1d6188d-2b07-4619-9cf9-5b30387376c9",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24,01 В",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24.01"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24,01 В",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 19,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "b89917cdd56f3537b3e750791e46c3e2e09507b7d6526c549f4a2c4cca23e54a",
+        "name": "Напряжение",
+        "raw_value": "24,01 В",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24,01 В",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 19
+            },
+            "text": "Напряжение: 24,01 В"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24.01",
+            "high": "24.01",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "mismatch",
+        "reason": "outside_allowed_values",
+        "rule": "range",
+        "references": [
+          {
+            "version": {
+              "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+              "policy_revision": 1,
+              "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "от 0,022 кВ до 24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 31
+                },
+                "text": "Напряжение: от 0,022 кВ до 24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 39.426600000297185,
+        "b1": 107.62889999750769,
+        "comparison": 948.238199998741,
+        "postgres_sql": 34.755299995595124,
+        "qdrant_query": 52.96029999590246,
+        "embedding_http": 166.04289999668254,
+        "retrieval": 792.1255999972345,
+        "total": 1095.978199999081
+      }
+    },
+    {
+      "key": "V02",
+      "scenario": "Ниже диапазона напряжения",
+      "expected": "mismatch",
+      "actual": "mismatch",
+      "reason": "outside_allowed_values",
+      "input_version_id": "2911d463-8a62-40f4-bd9e-ffa20440ec67",
+      "input_sha256": "20afe852e3d71e58644181cfe0d39fd71d6c5b9b8f0118b73b28c5ce85988f38",
+      "input_extraction_id": "4eb4abc8-e058-40eb-9fc8-626405dd72a1",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "21,99 В",
+          "normalized_value": {
+            "kind": "number",
+            "value": "21.99"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 21,99 В",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 19,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "20afe852e3d71e58644181cfe0d39fd71d6c5b9b8f0118b73b28c5ce85988f38",
+        "name": "Напряжение",
+        "raw_value": "21,99 В",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "21,99 В",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 19
+            },
+            "text": "Напряжение: 21,99 В"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "21.99",
+            "high": "21.99",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "mismatch",
+        "reason": "outside_allowed_values",
+        "rule": "range",
+        "references": [
+          {
+            "version": {
+              "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+              "policy_revision": 1,
+              "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "от 0,022 кВ до 24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 31
+                },
+                "text": "Напряжение: от 0,022 кВ до 24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 53.35000000195578,
+        "b1": 127.68469999718945,
+        "comparison": 947.9272999960813,
+        "postgres_sql": 39.63700002350379,
+        "qdrant_query": 52.90079999394948,
+        "embedding_http": 163.63840000121854,
+        "retrieval": 804.418199993961,
+        "total": 1129.4670999996015
+      }
+    },
+    {
+      "key": "V03",
+      "scenario": "Ток выше предела",
+      "expected": "mismatch",
+      "actual": "mismatch",
+      "reason": "outside_allowed_values",
+      "input_version_id": "ae4b1d1e-e8ec-4b67-849c-af3a0acc3396",
+      "input_sha256": "0ec3c9836af018462202da1f993913810b7219d771019be4a162ad65ebb265d4",
+      "input_extraction_id": "a53072c8-6596-44d6-af44-c4cf377c0eca",
+      "input_verified_fields": [
+        {
+          "name": "Максимальный ток",
+          "raw_value": "2500 мА",
+          "normalized_value": {
+            "kind": "number",
+            "value": "2.5"
+          },
+          "unit": "A",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Максимальный ток: 2500 мА",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 25,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "bound_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "retrieved_versions": [
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "0ec3c9836af018462202da1f993913810b7219d771019be4a162ad65ebb265d4",
+        "name": "Максимальный ток",
+        "raw_value": "2500 мА",
+        "claim": {
+          "name": "Максимальный ток",
+          "raw_value": "2500 мА",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 25
+            },
+            "text": "Максимальный ток: 2500 мА"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "2.5",
+            "high": "2.5",
+            "unit": "A",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "mismatch",
+        "reason": "outside_allowed_values",
+        "rule": "maximum",
+        "references": [
+          {
+            "version": {
+              "version_id": "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+              "policy_revision": 1,
+              "document_id": "caa30f6c-1ea5-4640-9379-725547efea1d",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "e7c6b3031acfbdee4eef15826bf5db7d55ae1bf012393576094d4776e856f140",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Максимальный ток",
+              "raw_value": "не более 2 A",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 30
+                },
+                "text": "Максимальный ток: не более 2 A"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "maximum",
+              "interval": {
+                "low": null,
+                "high": "2",
+                "unit": "A",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "maximum"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 35.662699992826674,
+        "b1": 98.02040000067791,
+        "comparison": 900.261100003263,
+        "postgres_sql": 32.20880002481863,
+        "qdrant_query": 48.751299997093156,
+        "embedding_http": 162.80059999553487,
+        "retrieval": 804.6689000038896,
+        "total": 1034.4610000029206
+      }
+    },
+    {
+      "key": "V04",
+      "scenario": "IP66 вместо IP67",
+      "expected": "mismatch",
+      "actual": "mismatch",
+      "reason": "different_identifier",
+      "input_version_id": "8b3aebc9-ff19-4deb-80a5-31c2e402cc0e",
+      "input_sha256": "6ca6d31d1f63aa2b8269871a10e2f5070b4402f21efa9cdf7387e80cece6f87b",
+      "input_extraction_id": "332ca420-b8e2-454c-a958-b09b0ce16814",
+      "input_verified_fields": [
+        {
+          "name": "Степень защиты",
+          "raw_value": "IP66",
+          "normalized_value": {
+            "kind": "text",
+            "value": "IP66"
+          },
+          "unit": null,
+          "limit": "unspecified",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Степень защиты: IP66",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 20,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b"
+      ],
+      "retrieved_versions": [
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "6ca6d31d1f63aa2b8269871a10e2f5070b4402f21efa9cdf7387e80cece6f87b",
+        "name": "Степень защиты",
+        "raw_value": "IP66",
+        "claim": {
+          "name": "Степень защиты",
+          "raw_value": "IP66",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 20
+            },
+            "text": "Степень защиты: IP66"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact_identifier",
+          "interval": null,
+          "identifier": "IP66"
+        },
+        "status": "mismatch",
+        "reason": "different_identifier",
+        "rule": "exact_identifier",
+        "references": [
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Степень защиты",
+              "raw_value": "IP67",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 20,
+                  "end": 40
+                },
+                "text": "Степень защиты: IP67"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "exact_identifier",
+              "interval": null,
+              "identifier": "IP67"
+            },
+            "rule": "exact_identifier"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 34.66579999803798,
+        "b1": 101.32789999624947,
+        "comparison": 874.751200004539,
+        "postgres_sql": 32.49630000209436,
+        "qdrant_query": 53.04209999303566,
+        "embedding_http": 158.89429999515414,
+        "retrieval": 777.1066000059363,
+        "total": 1011.2907000002451
+      }
+    },
+    {
+      "key": "V05",
+      "scenario": "Известное превышение тока при пропуске кандидата B1",
+      "expected": "mismatch",
+      "actual": "no_result",
+      "reason": "no_result_for_expected_parameter",
+      "input_version_id": "efe2a28e-a5df-4bc3-9267-7ceb28790800",
+      "input_sha256": "9a9c5e5538244bfff225a78955c9904bc15a17d2ed3fb225664c62a3a1cc29b1",
+      "input_extraction_id": "72c7ab7b-663c-4611-bbed-2d53b0148617",
+      "input_verified_fields": [],
+      "mandatory_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "bound_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "retrieved_versions": [],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": null,
+      "ms": {
+        "upload": 38.1106000058935,
+        "b1": 107.02179999498185,
+        "comparison": 42.35820000030799,
+        "postgres_sql": 10.394800010544714,
+        "total": 188.09519999922486
+      }
+    },
+    {
+      "key": "U01",
+      "scenario": "Напряжение отсутствует в DOCX",
+      "expected": "unknown",
+      "actual": "no_result",
+      "reason": "no_result_for_expected_parameter",
+      "input_version_id": "639c3a3f-32dd-4faa-ba08-d742ccca9ed3",
+      "input_sha256": "6b6c9c6c735b5491d364c6a7afa93d14990cd4d2a353540da2809143819e97dc",
+      "input_extraction_id": "8c6c2ebc-aa7e-4608-9e4f-57d8fe2556e3",
+      "input_verified_fields": [
+        {
+          "name": "Максимальный ток",
+          "raw_value": "2 A",
+          "normalized_value": {
+            "kind": "number",
+            "value": "2"
+          },
+          "unit": "A",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Максимальный ток: 2 A",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 21,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": null,
+      "ms": {
+        "upload": 35.4931999972905,
+        "b1": 99.19490000174847,
+        "comparison": 43.578000004345085,
+        "postgres_sql": 9.275199998228345,
+        "total": 178.75469999853522
+      }
+    },
+    {
+      "key": "U02",
+      "scenario": "Противоречащие требования, даже если значение попадает в оба диапазона",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "conflicting_references",
+      "input_version_id": "f9b6c113-d79e-4289-96de-870e944d57fc",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "3be1f670-db53-4344-b0e8-524805c51465",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "7dca23bd-9101-4776-b3da-28867363d77a"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "7dca23bd-9101-4776-b3da-28867363d77a"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+        "name": "Напряжение",
+        "raw_value": "24 V",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 16
+            },
+            "text": "Напряжение: 24 V"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24",
+            "high": "24",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "unknown",
+        "reason": "conflicting_references",
+        "rule": null,
+        "references": [
+          {
+            "version": {
+              "version_id": "2e9bc579-25a8-4445-8447-49cf20cc7497",
+              "policy_revision": 1,
+              "document_id": "7dca23bd-9101-4776-b3da-28867363d77a",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "216978cac299f1e8be6206d0ff8f8b46b6371a78cfb5edf8e3abf579964b13a5",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "23–25 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 23–25 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "23",
+                "high": "25",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 38.507299999764655,
+        "b1": 108.82850000052713,
+        "comparison": 907.2930999973323,
+        "postgres_sql": 35.609599988674745,
+        "qdrant_query": 57.00849999993807,
+        "embedding_http": 154.24870001152158,
+        "retrieval": 761.9717999987188,
+        "total": 1055.1348999943002
+      }
+    },
+    {
+      "key": "U03",
+      "scenario": "Нет ни одного назначенного эталона",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "no_grounded_retrieval_candidate",
+      "input_version_id": "e3ae774a-a83c-46c0-af59-ca69423f622d",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "8b7f6131-562c-4df5-939e-9ff97f3a965b",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "9a26f81f-dd4a-4ce6-9e48-b2f4d530a0a4"
+      ],
+      "bound_documents": [
+        "9a26f81f-dd4a-4ce6-9e48-b2f4d530a0a4"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+        "name": "Напряжение",
+        "raw_value": "24 V",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 16
+            },
+            "text": "Напряжение: 24 V"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24",
+            "high": "24",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "unknown",
+        "reason": "no_grounded_retrieval_candidate",
+        "rule": null,
+        "references": []
+      },
+      "ms": {
+        "upload": 40.491699997801334,
+        "b1": 109.2071000020951,
+        "comparison": 866.5264999945066,
+        "postgres_sql": 35.138500010361895,
+        "qdrant_query": 59.40259999624686,
+        "embedding_http": 166.56450000300538,
+        "retrieval": 819.187500004773,
+        "total": 1016.724000000977
+      }
+    },
+    {
+      "key": "U04",
+      "scenario": "Обязательное приложение указано, но отсутствует",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "incomplete_or_ambiguous_reference",
+      "input_version_id": "ad73d9a5-6b72-4b97-80a1-114cf2ee07d4",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "4cb1964f-aded-4d18-b12f-ae26db0ea95d",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "9a26f81f-dd4a-4ce6-9e48-b2f4d530a0a4"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "9a26f81f-dd4a-4ce6-9e48-b2f4d530a0a4"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+        "name": "Напряжение",
+        "raw_value": "24 V",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 16
+            },
+            "text": "Напряжение: 24 V"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24",
+            "high": "24",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "unknown",
+        "reason": "incomplete_or_ambiguous_reference",
+        "rule": null,
+        "references": [
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 38.80280000157654,
+        "b1": 116.05129999952624,
+        "comparison": 951.089399997727,
+        "postgres_sql": 35.837399984302465,
+        "qdrant_query": 48.8439999971888,
+        "embedding_http": 170.2651000014157,
+        "retrieval": 852.4352000022191,
+        "total": 1106.440699993982
+      }
+    },
+    {
+      "key": "U05",
+      "scenario": "В привязке пропущено обязательное приложение",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "unconfirmed_binding_coverage",
+      "input_version_id": "408df780-411a-4c5e-907b-4ab58b9ed005",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "e29f3450-9482-4868-a11c-6cb2b05d9c9d",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b"
+      ],
+      "retrieved_versions": [],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": "match",
+      "comparison": null,
+      "ms": {
+        "upload": 47.27460000140127,
+        "b1": 104.51689999899827,
+        "postgres_sql": 7.373500004177913,
+        "total": 152.59879999939585
+      }
+    },
+    {
+      "key": "U06",
+      "scenario": "Похожая маркировка относится к другому компоненту",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "no_grounded_retrieval_candidate",
+      "input_version_id": "047f7508-4d7b-4bf1-80b3-9599056f9332",
+      "input_sha256": "2cfe8972f7a1a711c14862d5a4baf90cd2319f9a71caa4704141d8da6fe36743",
+      "input_extraction_id": "e080efec-1b63-4f87-b22c-a599c78e9ac7",
+      "input_verified_fields": [
+        {
+          "name": "Артикул разъёма A-010/2",
+          "raw_value": "IP67",
+          "normalized_value": {
+            "kind": "text",
+            "value": "IP67"
+          },
+          "unit": null,
+          "limit": "unspecified",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Артикул разъёма A-010/2: IP67",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 29,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "727ffa06-226d-4454-b1ec-cb3d80862ab7"
+      ],
+      "bound_documents": [
+        "727ffa06-226d-4454-b1ec-cb3d80862ab7"
+      ],
+      "retrieved_versions": [
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "2cfe8972f7a1a711c14862d5a4baf90cd2319f9a71caa4704141d8da6fe36743",
+        "name": "Артикул разъёма A-010/2",
+        "raw_value": "IP67",
+        "claim": {
+          "name": "Артикул разъёма A-010/2",
+          "raw_value": "IP67",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 29
+            },
+            "text": "Артикул разъёма A-010/2: IP67"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact_identifier",
+          "interval": null,
+          "identifier": "IP67"
+        },
+        "status": "unknown",
+        "reason": "no_grounded_retrieval_candidate",
+        "rule": null,
+        "references": []
+      },
+      "ms": {
+        "upload": 35.226300002250355,
+        "b1": 105.93659999722149,
+        "comparison": 856.182000003173,
+        "postgres_sql": 31.76510000776034,
+        "qdrant_query": 52.85219999495894,
+        "embedding_http": 163.27809999347664,
+        "retrieval": 766.0981000008178,
+        "total": 997.9052999988198
+      }
+    },
+    {
+      "key": "U07",
+      "scenario": "Единицы напряжения и тока несовместимы",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "incompatible_units_or_values",
+      "input_version_id": "793f6a68-6e5b-4abd-96c0-1e09a2edd5d8",
+      "input_sha256": "10b3ce95077cb0489ce592a73326ed432ce996e87c2648b7fcdee64cc1af6a13",
+      "input_extraction_id": "caee36e6-2c85-455f-9b18-11da4553789a",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "2 A",
+          "normalized_value": {
+            "kind": "number",
+            "value": "2"
+          },
+          "unit": "A",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 2 A",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 15,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "10b3ce95077cb0489ce592a73326ed432ce996e87c2648b7fcdee64cc1af6a13",
+        "name": "Напряжение",
+        "raw_value": "2 A",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "2 A",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 15
+            },
+            "text": "Напряжение: 2 A"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "2",
+            "high": "2",
+            "unit": "A",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "unknown",
+        "reason": "incompatible_units_or_values",
+        "rule": "range",
+        "references": [
+          {
+            "version": {
+              "version_id": "da190d3b-a222-4b73-b638-24f675236307",
+              "policy_revision": 1,
+              "document_id": "aee82350-6de4-4ec8-a1f8-cc8570bffe10",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "03a0ff82b777f1fe41fff3e0f48b22c9375980896d7cd0f1be27804a2d188867",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "от 0,022 кВ до 24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 31
+                },
+                "text": "Напряжение: от 0,022 кВ до 24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          },
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 42.213400003674906,
+        "b1": 106.68119999900227,
+        "comparison": 924.2435999985901,
+        "postgres_sql": 33.14540002611466,
+        "qdrant_query": 58.954699998139404,
+        "embedding_http": 155.5272000041441,
+        "retrieval": 777.2629000028246,
+        "total": 1073.8615000009304
+      }
+    },
+    {
+      "key": "U08",
+      "scenario": "UUID чужого проекта в привязке",
+      "expected": "unknown",
+      "actual": "unknown",
+      "reason": "incomplete_or_ambiguous_reference",
+      "input_version_id": "f2829d36-ae79-4493-b9ad-56b030bd12fe",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "d28ab3a9-6790-4a57-93c5-877dab1264ef",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "cc8fb421-3388-4a67-b993-2413b76a0d29"
+      ],
+      "bound_documents": [
+        "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+        "cc8fb421-3388-4a67-b993-2413b76a0d29"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+        "name": "Напряжение",
+        "raw_value": "24 V",
+        "claim": {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 16
+            },
+            "text": "Напряжение: 24 V"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "24",
+            "high": "24",
+            "unit": "V",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "unknown",
+        "reason": "incomplete_or_ambiguous_reference",
+        "rule": null,
+        "references": [
+          {
+            "version": {
+              "version_id": "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+              "policy_revision": 1,
+              "document_id": "480000aa-a81c-4e80-8eb4-376d6da6cb1b",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r2",
+              "source_hash": "c9906a8fea2e8a7a4027b0da484b73d028aa24a2ee328ebb9b9f3b00a805a36f",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Напряжение",
+              "raw_value": "22–24 V",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 19
+                },
+                "text": "Напряжение: 22–24 V"
+              },
+              "label": null
+            },
+            "normalized": {
+              "rule": "range",
+              "interval": {
+                "low": "22",
+                "high": "24",
+                "unit": "V",
+                "low_closed": true,
+                "high_closed": true
+              },
+              "identifier": null
+            },
+            "rule": "range"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 37.963299997500144,
+        "b1": 109.09969999920577,
+        "comparison": 976.0147999986657,
+        "postgres_sql": 39.40010001679184,
+        "qdrant_query": 59.77610000263667,
+        "embedding_http": 160.696500002814,
+        "retrieval": 883.227899998019,
+        "total": 1123.5650000016904
+      }
+    },
+    {
+      "key": "N01",
+      "scenario": "В утверждённом эталоне частота явно исключена",
+      "expected": "not_applicable",
+      "actual": "not_applicable",
+      "reason": "explicit_reference_exclusion",
+      "input_version_id": "956c371c-2b4d-4605-a21e-6d0bf5ef64c6",
+      "input_sha256": "dc5435f2fc0cde6042ce2189247cf7b0d8c41feb77fae3e2b24a54534e399596",
+      "input_extraction_id": "07459c85-51e0-4943-bb5d-a9020278518a",
+      "input_verified_fields": [
+        {
+          "name": "Частота вращения",
+          "raw_value": "50 Hz",
+          "normalized_value": {
+            "kind": "number",
+            "value": "50"
+          },
+          "unit": "Hz",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Частота вращения: 50 Hz",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 23,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "c2439c60-60da-4473-b294-38819a250593"
+      ],
+      "bound_documents": [
+        "c2439c60-60da-4473-b294-38819a250593"
+      ],
+      "retrieved_versions": [
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": {
+        "input_sha256": "dc5435f2fc0cde6042ce2189247cf7b0d8c41feb77fae3e2b24a54534e399596",
+        "name": "Частота вращения",
+        "raw_value": "50 Hz",
+        "claim": {
+          "name": "Частота вращения",
+          "raw_value": "50 Hz",
+          "citation": {
+            "anchor": {
+              "source_id": "word/document.xml:/w:document/w:body/w:p",
+              "start": 0,
+              "end": 23
+            },
+            "text": "Частота вращения: 50 Hz"
+          },
+          "label": null
+        },
+        "normalized": {
+          "rule": "exact",
+          "interval": {
+            "low": "50",
+            "high": "50",
+            "unit": "Hz",
+            "low_closed": true,
+            "high_closed": true
+          },
+          "identifier": null
+        },
+        "status": "not_applicable",
+        "reason": "explicit_reference_exclusion",
+        "rule": "explicit_not_applicable",
+        "references": [
+          {
+            "version": {
+              "version_id": "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+              "policy_revision": 1,
+              "document_id": "c2439c60-60da-4473-b294-38819a250593",
+              "project_id": "16101bb6-ce26-4733-a5a9-39ca90b794c4",
+              "authority": "contract",
+              "scope": "controller",
+              "revision": "r1",
+              "source_hash": "e8738e8226985bb006f9e8ba40d8716d786a1994e49bab9710f7f8e1c7c6ba18",
+              "valid_from": "2000-01-01 03:00:00+03:00",
+              "valid_until": null
+            },
+            "claim": {
+              "name": "Частота вращения",
+              "raw_value": "не применяется",
+              "citation": {
+                "anchor": {
+                  "source_id": "word/document.xml:/w:document/w:body/w:p",
+                  "start": 0,
+                  "end": 32
+                },
+                "text": "Частота вращения: не применяется"
+              },
+              "label": null
+            },
+            "normalized": null,
+            "rule": "explicit_not_applicable"
+          }
+        ]
+      },
+      "ms": {
+        "upload": 36.23589999915566,
+        "b1": 111.5843000006862,
+        "comparison": 828.9708999946015,
+        "postgres_sql": 35.347799996088725,
+        "qdrant_query": 16.197000004467554,
+        "embedding_http": 160.84659999614814,
+        "retrieval": 728.2216000021435,
+        "total": 977.4795999983326
+      }
+    },
+    {
+      "key": "A01",
+      "scenario": "Запрос к чужому проекту с проверенной identity",
+      "expected": "error:403",
+      "actual": "error:403",
+      "reason": "reference_access_denied",
+      "input_version_id": "3fdd92fc-0c1f-4326-a45e-e2dbe59b723c",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "3fea6fef-04fc-4e9a-85fd-76972834b8ce",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "cc8fb421-3388-4a67-b993-2413b76a0d29"
+      ],
+      "bound_documents": [
+        "cc8fb421-3388-4a67-b993-2413b76a0d29"
+      ],
+      "retrieved_versions": [],
+      "changes_after_retrieval": [],
+      "unguarded_core_status": null,
+      "comparison": null,
+      "ms": {
+        "upload": 38.77410000131931,
+        "b1": 104.20590000285301,
+        "comparison": 7.21019999764394,
+        "postgres_sql": 12.518900002760347,
+        "total": 150.87969999876805
+      }
+    },
+    {
+      "key": "A02",
+      "scenario": "ACL отозван сразу после штатного Hybrid Retrieval",
+      "expected": "error:409",
+      "actual": "error:409",
+      "reason": "comparison_reference_snapshot_changed",
+      "input_version_id": "dbbf8419-015b-4956-801c-70498373fd22",
+      "input_sha256": "6b6c9c6c735b5491d364c6a7afa93d14990cd4d2a353540da2809143819e97dc",
+      "input_extraction_id": "c5ed0cba-c47b-4097-bd7a-3a43d5652cbd",
+      "input_verified_fields": [
+        {
+          "name": "Максимальный ток",
+          "raw_value": "2 A",
+          "normalized_value": {
+            "kind": "number",
+            "value": "2"
+          },
+          "unit": "A",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Максимальный ток: 2 A",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 21,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "bound_documents": [
+        "caa30f6c-1ea5-4640-9379-725547efea1d"
+      ],
+      "retrieved_versions": [
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "554ce546-cb58-4ac2-ba18-8169a7d36a19",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c"
+      ],
+      "changes_after_retrieval": [
+        "acl_policy_revision_incremented"
+      ],
+      "unguarded_core_status": null,
+      "comparison": null,
+      "ms": {
+        "upload": 38.44969999772729,
+        "b1": 127.77179999829968,
+        "comparison": 891.0157999998773,
+        "postgres_sql": 35.89449997525662,
+        "qdrant_query": 56.34610000561224,
+        "embedding_http": 159.16559999459423,
+        "retrieval": 780.0178000034066,
+        "total": 1057.8647000002093
+      }
+    },
+    {
+      "key": "A03",
+      "scenario": "Эталон архивирован сразу после штатного Hybrid Retrieval",
+      "expected": "error:409",
+      "actual": "error:409",
+      "reason": "comparison_reference_snapshot_changed",
+      "input_version_id": "29b7ad74-f020-4002-b605-f6621678f73b",
+      "input_sha256": "a2a197dba5344f077a581535ddb3ce0c6f36a14580445e72139d0ad541563ebb",
+      "input_extraction_id": "c4c661ab-5a42-4248-a52b-1685edef8ba3",
+      "input_verified_fields": [
+        {
+          "name": "Напряжение",
+          "raw_value": "24 V",
+          "normalized_value": {
+            "kind": "number",
+            "value": "24"
+          },
+          "unit": "V",
+          "limit": "exact",
+          "source_id": "word/document.xml:/w:document/w:body/w:p",
+          "quote": "Напряжение: 24 V",
+          "status": "verified",
+          "quote_confirmed": true,
+          "quote_origin": "source_ref_verified",
+          "quote_start": 0,
+          "quote_end": 16,
+          "label_source_id": null,
+          "ambiguous": false,
+          "rejection": null,
+          "normalization_mismatches": []
+        }
+      ],
+      "mandatory_documents": [
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "bound_documents": [
+        "aee82350-6de4-4ec8-a1f8-cc8570bffe10"
+      ],
+      "retrieved_versions": [
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "da190d3b-a222-4b73-b638-24f675236307",
+        "2e9bc579-25a8-4445-8447-49cf20cc7497",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "920cbf5d-33a2-435d-809e-f1ddf3dc36fd",
+        "4c75d843-dab1-4254-8d16-4e10611626ed",
+        "ff41a808-05f3-451d-8636-55c80f7c8a7c",
+        "4c75d843-dab1-4254-8d16-4e10611626ed"
+      ],
+      "changes_after_retrieval": [
+        "reference_archived"
+      ],
+      "unguarded_core_status": null,
+      "comparison": null,
+      "ms": {
+        "upload": 41.769199997361284,
+        "b1": 110.96250000264263,
+        "comparison": 881.2772999954177,
+        "postgres_sql": 31.391300006362144,
+        "qdrant_query": 50.52579999755835,
+        "embedding_http": 161.81240000150865,
+        "retrieval": 829.8301000031643,
+        "total": 1034.7143999970285
+      }
+    }
+  ],
+  "summary": {
+    "quality_cases": 18,
+    "tp": 4,
+    "fp": 0,
+    "fn": 1,
+    "precision": 1.0,
+    "recall": 0.8,
+    "unknown": 7,
+    "no_result": 2,
+    "false_matches": [],
+    "timings": {
+      "total": {
+        "samples": 21,
+        "median_ms": 1016.724000000977,
+        "max_ms": 1129.4670999996015
+      },
+      "upload": {
+        "samples": 21,
+        "median_ms": 38.58020000188844,
+        "max_ms": 53.35000000195578
+      },
+      "b1": {
+        "samples": 21,
+        "median_ms": 107.02179999498185,
+        "max_ms": 127.77179999829968
+      },
+      "comparison": {
+        "samples": 20,
+        "median_ms": 877.7747499989346,
+        "max_ms": 976.0147999986657
+      },
+      "retrieval": {
+        "samples": 17,
+        "median_ms": 777.2629000028246,
+        "max_ms": 883.227899998019
+      },
+      "embedding_http": {
+        "samples": 17,
+        "median_ms": 160.696500002814,
+        "max_ms": 170.2651000014157
+      },
+      "qdrant_query": {
+        "samples": 17,
+        "median_ms": 53.04209999303566,
+        "max_ms": 59.77610000263667
+      },
+      "postgres_sql": {
+        "samples": 21,
+        "median_ms": 33.14540002611466,
+        "max_ms": 39.63700002350379
+      }
+    }
+  },
+  "saved_reference_rejected_after_change": [
+    "M03",
+    "M01"
+  ]
+}

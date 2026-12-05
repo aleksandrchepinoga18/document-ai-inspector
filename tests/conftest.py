@@ -26,6 +26,115 @@ def llm_settings():
     )
 
 
+@pytest.fixture
+def index_services():
+    """Test-only vectors and Qdrant REST state, with injectable upload faults."""
+    import json
+    from types import SimpleNamespace
+
+    import httpx
+
+    from backend.retrieval.qdrant import Qdrant
+
+    collections, aliases = {}, {}
+    state = SimpleNamespace(collections=collections, aliases=aliases, upload=None, query=None, queries=[])
+
+    def handle(request):
+        path = request.url.path.strip("/").split("/")
+        method = request.method
+        data = json.loads(request.content) if request.content else {}
+        if path == [""]:
+            return httpx.Response(200, json={"version": "1.16.0"})
+        if path == ["aliases"]:
+            result = {"aliases": [{"alias_name": name, "collection_name": collection}
+                                  for name, collection in aliases.items()]}
+        elif path == ["collections", "aliases"]:
+            for action in data["actions"]:
+                if "delete_alias" in action:
+                    del aliases[action["delete_alias"]["alias_name"]]
+                else:
+                    entry = action["create_alias"]
+                    aliases[entry["alias_name"]] = entry["collection_name"]
+            result = True
+        elif path[0] == "collections" and len(path) == 2:
+            if method == "PUT":
+                collections[path[1]] = {"config": {"metadata": data["metadata"], "params": data}, "points": {}}
+                result = True
+            else:
+                result = collections[path[1]]
+        elif path[2:] == ["index"]:
+            result = {"status": "completed"}
+        elif path[2:] == ["points"] and method == "PUT":
+            if state.upload is not None:
+                state.upload()
+            collections[path[1]]["points"].update((point["id"], point) for point in data["points"])
+            result = {"status": "completed"}
+        elif path[2:] == ["points", "scroll"]:
+            result = {"points": [{"id": pid} for pid in collections[path[1]]["points"]], "next_page_offset": None}
+        elif path[2:] == ["points", "query"]:
+            state.queries.append((path[1], data))
+            if state.query is not None:
+                state.query(path[1], data)
+            points = []
+            for point in collections[path[1]]["points"].values():
+                payload = point["payload"]
+                if any(payload[f["key"]] not in f["match"].get("any", [f["match"].get("value")])
+                       for f in data["filter"]["must"]):
+                    continue
+                stored = point["vector"][data["using"]]
+                if data["using"] == "bm25":
+                    terms = set(data["query"]["indices"])
+                    score = sum(weight for term, weight in zip(stored["indices"], stored["values"]) if term in terms)
+                    if not score:
+                        continue
+                else:
+                    score = sum(a * b for a, b in zip(stored, data["query"]))
+                points.append({"id": point["id"], "payload": payload, "score": score})
+            result = {"points": sorted(points, key=lambda point: (-point["score"], point["id"]))[:data["limit"]]}
+        else:
+            raise AssertionError(f"Unexpected Qdrant request: {method} {path}")
+        return httpx.Response(200, json={"status": "ok", "result": result})
+
+    class TestQdrant(Qdrant):
+        allows_test_embeddings = True
+
+    class TestEmbeddings:
+        version = "fixture-v1"
+        dimension = 2
+        deployment = "fixture-local"
+        test_only = True
+
+        def embed(self, texts):
+            return [[1.0, float(len(text))] for text in texts]
+
+        def embed_queries(self, texts):
+            return self.embed(texts)
+
+    with httpx.Client(base_url="http://127.0.0.1:6333", transport=httpx.MockTransport(handle)) as client:
+        state.qdrant = TestQdrant(client)
+        state.embedder = TestEmbeddings()
+        yield state
+
+
+@pytest.fixture
+def ollama_embedding_settings():
+    import os
+
+    from backend.core.config import Settings
+
+    url = os.getenv("REFERENCE_OLLAMA_TEST_URL")
+    digest = os.getenv("REFERENCE_OLLAMA_TEST_DIGEST")
+    if not url or not digest:
+        pytest.skip("Set REFERENCE_OLLAMA_TEST_URL and REFERENCE_OLLAMA_TEST_DIGEST for the installed Nomic model.")
+    return Settings(
+        _env_file=None, reference_qdrant_url=os.getenv("REFERENCE_QDRANT_TEST_URL", ""),
+        reference_qdrant_api_key=os.getenv("REFERENCE_QDRANT_TEST_API_KEY", ""),
+        reference_embedding_provider="ollama", reference_embedding_url=url,
+        reference_embedding_model=os.getenv("REFERENCE_OLLAMA_TEST_MODEL", "nomic-embed-text:latest"),
+        reference_embedding_version=digest, reference_embedding_dimension=768, reference_embedding_context=2048,
+    )
+
+
 def mock_semantic_payload(fragments):
     facts = [f for f in fragments if "Срок исполнения договора" in f.text]
     return {"issues": [{

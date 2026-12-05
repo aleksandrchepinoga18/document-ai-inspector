@@ -9,9 +9,19 @@ from sqlalchemy.orm import sessionmaker
 MIGRATOR_ROLE = "c1_migrator"
 RUNTIME_ROLE = "c1_runtime"
 IDENTITY_OVERRIDES = {"user", "role", "dbname", "service", "servicefile", "options"}
+RETRIEVAL_TABLES = ("reference_retrieval_policy", "reference_retrieval_acl", "reference_policy_projects")
+POLICY_WRITE_FUNCTION = (
+    "reference_replace_policy(uuid, uuid, text, text, timestamptz, timestamptz, boolean, text[], bigint)"
+)
+MANIFEST_WRITE_FUNCTION = "reference_publish_manifest(uuid, text, text, bigint, jsonb)"
+MANIFEST_VIEW = "reference_comparison_requirements"
+MANIFEST_TABLES = (
+    "reference_comparison_manifests", "reference_comparison_revisions",
+    "reference_comparison_items", "reference_comparison_versions",
+)
 TABLES = (
     "reference_documents", "reference_versions", "reference_extractions", "reference_parameters",
-    "reference_evidence", "reference_lifecycle_events", "reference_schema_revision",
+    "reference_evidence", "reference_lifecycle_events", "reference_schema_revision", *RETRIEVAL_TABLES,
 )
 
 
@@ -52,6 +62,17 @@ def verify_runtime_role(engine) -> None:
                     AND current_setting('session_replication_role') = 'origin'
                     AND NOT has_parameter_privilege('session_replication_role', 'SET,ALTER SYSTEM')
                     AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
+                    AND NOT has_function_privilege(to_regprocedure(:policy_write_function), 'EXECUTE')
+                    AND NOT coalesce(has_function_privilege(to_regprocedure(:manifest_write_function), 'EXECUTE'), false)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = 'public' AND CAST(c.relname AS text) = ANY(:manifest_relations)
+                        AND (c.relowner = r.oid OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
+                             OR has_any_column_privilege(c.oid, 'INSERT,UPDATE')
+                             OR CASE WHEN c.relname = :manifest_view
+                                THEN NOT has_table_privilege(c.oid, 'SELECT')
+                                ELSE has_any_column_privilege(c.oid, 'SELECT,REFERENCES') END)
+                    )
                     AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))
                     AND EXISTS (
                         SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -66,14 +87,17 @@ def verify_runtime_role(engine) -> None:
                         WHERE n.nspname = 'public' AND CAST(c.relname AS text) = ANY(:tables)
                         AND (c.relowner = r.oid OR has_table_privilege(c.oid, 'TRUNCATE,TRIGGER')
                             OR (c.relname <> 'reference_schema_revision' AND NOT has_table_privilege(c.oid, 'SELECT'))
-                            OR (c.relname IN ('reference_lifecycle_events', 'reference_schema_revision')
+                            OR (CAST(c.relname AS text) = ANY(:no_insert_tables)
                                 AND has_any_column_privilege(c.oid, 'INSERT'))
                             OR (c.relname NOT IN ('reference_documents', 'reference_versions')
                                 AND (has_any_column_privilege(c.oid, 'UPDATE') OR has_table_privilege(c.oid, 'DELETE'))))
                     )
                 FROM pg_roles r WHERE r.rolname = current_user
-            """), {"role": RUNTIME_ROLE, "migrator": MIGRATOR_ROLE,
-                   "tables": list(TABLES), "table_count": len(TABLES)})
+            """), {"role": RUNTIME_ROLE, "migrator": MIGRATOR_ROLE, "tables": list(TABLES),
+                   "table_count": len(TABLES), "policy_write_function": f"public.{POLICY_WRITE_FUNCTION}",
+                   "manifest_write_function": f"public.{MANIFEST_WRITE_FUNCTION}",
+                   "manifest_relations": [*MANIFEST_TABLES, MANIFEST_VIEW], "manifest_view": MANIFEST_VIEW,
+                   "no_insert_tables": ["reference_lifecycle_events", "reference_schema_revision", *RETRIEVAL_TABLES]})
     except SQLAlchemyError:
         raise RuntimeError("Reference registry runtime validation failed.") from None
     if not allowed:
