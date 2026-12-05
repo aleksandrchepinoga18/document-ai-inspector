@@ -1,7 +1,9 @@
 """Environment configuration without network connections at import time."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,6 +41,18 @@ class Settings(BaseSettings):
     data_dir: Path = Path("results")
     reference_database_url: SecretStr = Field(default=SecretStr(""), exclude=True)
     reference_storage_dir: Path = Path("results/reference-originals")
+    reference_qdrant_url: str = ""
+    reference_qdrant_api_key: SecretStr = Field(default=SecretStr(""), exclude=True)
+    reference_embedding_url: str = ""
+    reference_embedding_provider: Literal["openai", "ollama"] = "openai"
+    reference_embedding_api_key: SecretStr = Field(default=SecretStr(""), exclude=True)
+    reference_embedding_model: str = ""
+    reference_embedding_version: str = ""
+    reference_embedding_dimension: int | None = Field(default=None, gt=0)
+    reference_embedding_context: int = Field(default=2048, gt=0)
+    reference_rrf_k: int = Field(default=60, ge=1, le=10000)
+    reference_rrf_bm25_weight: Decimal = Field(default=Decimal("0.5"), gt=0, le=1, allow_inf_nan=False)
+    reference_rrf_dense_weight: Decimal = Field(default=Decimal("0.5"), gt=0, le=1, allow_inf_nan=False)
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     max_zip_entries: int = Field(default=1000, ge=1, le=10000)
     max_uncompressed_bytes: int = Field(default=100 * 1024 * 1024, ge=1024)

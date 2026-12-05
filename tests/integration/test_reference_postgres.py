@@ -1,13 +1,21 @@
 """Opt-in PostgreSQL tests using a fresh schema inside an explicitly named test DB."""
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, replace
+from datetime import datetime, timezone
+from functools import partial
+from hashlib import sha256 as sha256_hash
 from pathlib import Path
+from secrets import token_hex
 from threading import Barrier, Event
+from time import perf_counter
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+import httpx
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -16,20 +24,35 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.schema import DropSchema
 
 from backend.api.references import router, verified_identity
+from backend.api.retrieval import router as retrieval_router
+from backend.comparison import service as comparison
+from backend.comparison.admin import publish_manifest
+from backend.comparison.catalog import Requirement, load_manifest
+from backend.comparison.matching import Binding
 from backend.core.config import Settings
 from backend.documents.errors import DocumentError
-from backend.documents.security import DOCX_MIME
+from backend.documents.security import DOCX_MIME, validate_docx
 from backend.extraction.service import run_extraction, source_ref
 from backend.extraction.sources import load_sources
 from backend.main import create_app
-from backend.references.database import postgres_url, registry_sessions
-from backend.references.models import DocumentVersion, Extraction, ParameterEvidence
+from backend.references.database import MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION, postgres_url, registry_sessions
+from backend.references.models import DocumentVersion, Extraction, ParameterEvidence, ReferenceDocument
 from backend.references.roles import grant_runtime
 from backend.references.schemas import DocumentCreate, ExtractionRequest
 from backend.references.service import Identity, ReferenceRegistry
 from backend.references.storage import LocalOriginalStorage, sha256
+from backend.retrieval.indexer import IndexingError, configured_embeddings, reconcile_project
+from backend.retrieval.qdrant import Qdrant, service_url
+from backend.retrieval.policy import (
+    PublicationPolicy, RetrievalCriteria, VersionRevision, check_eligible_versions, list_eligible_versions, replace_policy,
+)
+from backend.retrieval import search
+from backend.retrieval.chunks import build_chunks
 from evaluation.b1_corpus import corpus, paragraphs
 from evaluation.b1_extraction import mock_transport
+from evaluation.c2_hybrid_corpus import CASES
+from evaluation import c2_rag_evaluation as rag_eval
+from evaluation import c2_comparison as compare_eval
 
 
 pytestmark = pytest.mark.external
@@ -46,16 +69,19 @@ def sessions():
     if not url.database.endswith("_test"):
         pytest.fail("C1_TEST_DATABASE_URL must name a dedicated database ending in _test")
     schema = f"test_c1_{uuid4().hex}"
-    migrator, runtime = f"{schema}_m", f"{schema}_r"
+    migrator, runtime, operator = f"{schema}_m", f"{schema}_r", f"{schema}_o"
+    password = token_hex(24)
     base = create_engine(url, hide_parameters=True)
     with base.begin() as conn:
         for role in (migrator, runtime):
             conn.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE")
+        conn.exec_driver_sql(f"CREATE ROLE {operator} LOGIN NOINHERIT PASSWORD '{password}'")
         conn.exec_driver_sql(f"CREATE SCHEMA {schema} AUTHORIZATION {migrator}")
     migration_engine = create_engine(url, connect_args={"options": f"-csearch_path={schema} -crole={migrator}"},
                                      hide_parameters=True)
     runtime_engine = create_engine(url, connect_args={"options": f"-csearch_path={schema} -crole={runtime}"},
                                    hide_parameters=True)
+    writer = create_engine(url.set(username=operator, password=password), hide_parameters=True)
 
     def migrate():
         config = Config(str(ALEMBIC))
@@ -63,17 +89,22 @@ def sessions():
             config.attributes["connection"] = conn
             command.upgrade(config, "head")
             grant_runtime(conn, role=runtime, schema=schema)
+            conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA {schema} TO {operator}")
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{POLICY_WRITE_FUNCTION} TO {operator}")
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{MANIFEST_WRITE_FUNCTION} TO {operator}")
 
     try:
         migrate()
         yield SimpleNamespace(factory=registry_sessions(runtime_engine), migrate=migrate, schema=schema,
-                              engine=runtime_engine, migrator=registry_sessions(migration_engine))
+                              engine=runtime_engine, migrator=registry_sessions(migration_engine),
+                              operator=operator, writer=writer)
     finally:
         runtime_engine.dispose()
+        writer.dispose()
         migration_engine.dispose()
         with base.begin() as conn:
             conn.execute(DropSchema(schema, cascade=True))
-            for role in (runtime, migrator):
+            for role in (runtime, migrator, operator):
                 conn.exec_driver_sql(f"DROP ROLE {role}")
         base.dispose()
 
@@ -184,7 +215,7 @@ def test_parallel_approvals_use_compare_and_swap(registry, valid_docx):
     assert forbidden.value.orig.sqlstate == "42501"
 
 
-def test_postgres_keeps_b1_results_with_evidence_and_freezes_approval(registry):
+def test_postgres_keeps_b1_results_with_evidence_and_freezes_approval(registry, sessions, index_services):
     case = next(case for case in corpus() if case.id == "table")
     sources, _ = load_sources(case.data, registry.settings, "ooxml")
     refs = {source_ref(source): source.id for source in sources if source.citable}
@@ -217,6 +248,21 @@ def test_postgres_keeps_b1_results_with_evidence_and_freezes_approval(registry):
     assert registry.parameters(item.id, failed.id).parameters == []
     assert registry.download(item.id) == case.data
     registry.approve(item.id, None, ACTOR)
+    project = uuid4()
+    authorize_operator(sessions, project, doc.id)
+    policy = PublicationPolicy(project, "contract", "controller", datetime(2000, 1, 1, tzinfo=timezone.utc),
+                               published=True)
+    replace_policy(sessions.writer, item.id, policy, allowed_subjects=(ACTOR.subject,), expected_revision=None,
+                   schema=sessions.schema)
+    indexed = reconcile_project(sessions.engine, registry.storage, registry.settings,
+                                index_services.qdrant, project, index_services.embedder)
+    payloads = [point["payload"] for point in index_services.collections[indexed.collection]["points"].values()]
+    evidence = completed.parameters[0].evidence
+    payload = next(p for p in payloads if p["kind"] == "parameter" and p["parameter"]["evidence_id"] == str(evidence.id))
+    assert payload["parameter"]["extraction_id"] == str(completed.id)
+    assert payload["parameter"]["parameter_id"] == str(completed.parameters[0].id)
+    assert payload["anchor"] == {"source_id": evidence.source_id, "start": evidence.quote_start, "end": evidence.quote_end}
+    assert payload["text"] == evidence.quote
     with pytest.raises(DocumentError) as frozen:
         registry.extract(item.id, ExtractionRequest(request_id=uuid4()))
     assert frozen.value.status_code == 409
@@ -322,3 +368,870 @@ def test_repeated_migration_and_reopened_registry_keep_data(sessions, registry, 
     reopened = ReferenceRegistry(registry.sessions, LocalOriginalStorage(registry.storage.root), registry.settings)
     assert reopened.current(document.id).id == item.id
     assert reopened.download(item.id) == valid_docx
+
+
+@pytest.fixture
+def admission(sessions, registry, valid_docx):
+    policy = PublicationPolicy(uuid4(), "contract", "controller", datetime(2000, 1, 1, tzinfo=timezone.utc),
+                               published=True)
+    criteria = RetrievalCriteria(policy.project_id, policy.authority, policy.scope)
+    item = upload(registry, create_document(registry), "r1", valid_docx)
+    reader = Identity("retrieval-reader", may_read_references=True)
+    authorize_operator(sessions, policy.project_id, item.document_id)
+    return SimpleNamespace(policy=policy, criteria=criteria, item=item, reader=reader,
+                           engine=sessions.engine, writer=sessions.writer,
+                           replace=partial(replace_policy, sessions.writer, schema=sessions.schema))
+
+
+def authorize_operator(sessions, project, document_id=None):
+    with sessions.migrator.begin() as session:
+        session.execute(text("""
+            INSERT INTO reference_policy_operators (project_id, operator_oid)
+            SELECT :project, oid FROM pg_roles WHERE rolname = :operator
+            ON CONFLICT DO NOTHING
+        """), {"project": project, "operator": sessions.operator})
+        if document_id is not None:
+            session.execute(text("""
+                INSERT INTO reference_policy_projects (document_id, project_id) VALUES (:document_id, :project)
+            """), {"document_id": document_id, "project": project})
+
+
+def test_retrieval_requires_approved_published_policy_and_explicit_acl(admission, registry):
+    case = admission
+    assert list_eligible_versions(case.engine, case.reader, case.criteria) == ()
+    assert case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,),
+                          expected_revision=None) == 1
+    assert list_eligible_versions(case.engine, case.reader, case.criteria) == ()
+
+    registry.approve(case.item.id, None, ACTOR)
+    unconfigured = upload(registry, create_document(registry), "r1", registry.download(case.item.id))
+    registry.approve(unconfigured.id, None, ACTOR)
+    hit, = list_eligible_versions(case.engine, case.reader, case.criteria)
+    assert (hit.version_id, hit.document_id, hit.policy_revision, hit.source_hash) == (
+        case.item.id, case.item.document_id, 1, case.item.sha256,
+    )
+    assert list_eligible_versions(case.engine, Identity("stranger", may_read_references=True), case.criteria) == ()
+
+    assert case.replace(case.item.id, case.policy, allowed_subjects=(), expected_revision=1) == 2
+    assert list_eligible_versions(case.engine, case.reader, case.criteria) == ()
+    assert case.replace(case.item.id, replace(case.policy, published=False),
+                          allowed_subjects=(case.reader.subject,), expected_revision=2) == 3
+    assert list_eligible_versions(case.engine, case.reader, case.criteria) == ()
+
+
+def test_retrieval_filters_project_scope_authority_revision_and_validity(admission, registry, valid_docx, sessions):
+    case = admission
+    registry.approve(case.item.id, None, ACTOR)
+    foreign = upload(registry, create_document(registry), "r1", valid_docx)
+    registry.approve(foreign.id, None, ACTOR)
+    assert foreign.sha256 == case.item.sha256
+    other_project = uuid4()
+    authorize_operator(sessions, other_project, foreign.document_id)
+    case.replace(foreign.id, replace(case.policy, project_id=other_project),
+                   allowed_subjects=("foreign-reader",), expected_revision=None)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,),
+                   expected_revision=None)
+
+    assert list_eligible_versions(case.engine, case.reader, replace(case.criteria, project_id=other_project)) == ()
+    assert list_eligible_versions(case.engine, case.reader, replace(case.criteria, scope="other")) == ()
+    assert list_eligible_versions(case.engine, case.reader, replace(case.criteria, authority="other")) == ()
+    assert list_eligible_versions(case.engine, case.reader, replace(case.criteria, revision="r0")) == ()
+    assert [item.version_id for item in list_eligible_versions(
+        case.engine, case.reader, replace(case.criteria, revision="r1"),
+    )] == [case.item.id]
+
+    candidate_pairs = (VersionRevision(foreign.id, 1), VersionRevision(case.item.id, 1))
+    assert [item.version_id for item in check_eligible_versions(
+        case.engine, case.reader, case.criteria, candidate_pairs,
+    )] == [case.item.id]
+
+    replacement = upload(registry, registry.get_document(case.item.document_id), "r2", valid_docx)
+    with pytest.raises(DocumentError) as moved:
+        case.replace(replacement.id, replace(case.policy, project_id=other_project),
+                       allowed_subjects=(case.reader.subject,), expected_revision=None)
+    assert moved.value.status_code == 403
+
+    expired = replace(case.policy, valid_until=datetime(2001, 1, 1, tzinfo=timezone.utc))
+    case.replace(case.item.id, expired, allowed_subjects=(case.reader.subject,), expected_revision=1)
+    assert check_eligible_versions(case.engine, case.reader, case.criteria, (VersionRevision(case.item.id, 2),)) == ()
+    future = replace(case.policy, valid_from=datetime(2099, 1, 1, tzinfo=timezone.utc))
+    case.replace(case.item.id, future, allowed_subjects=(case.reader.subject,), expected_revision=2)
+    assert list_eligible_versions(case.engine, case.reader, case.criteria) == ()
+
+
+def test_retrieval_rechecks_after_replacement_and_archive(admission, registry, valid_docx):
+    case = admission
+    registry.approve(case.item.id, None, ACTOR)
+    new = upload(registry, registry.get_document(case.item.document_id), "r2", valid_docx)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,),
+                   expected_revision=None)
+    case.replace(new.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+    pairs = (VersionRevision(case.item.id, 1), VersionRevision(new.id, 1))
+    assert [item.version_id for item in check_eligible_versions(
+        case.engine, case.reader, case.criteria, pairs,
+    )] == [case.item.id]
+
+    registry.approve(new.id, case.item.id, ACTOR)
+    assert [item.version_id for item in check_eligible_versions(
+        case.engine, case.reader, case.criteria, pairs,
+    )] == [new.id]
+    registry.archive(new.id, ACTOR)
+    assert check_eligible_versions(case.engine, case.reader, case.criteria, pairs) == ()
+
+
+def test_retrieval_policy_change_is_atomic_and_rejects_stale_writers(admission, registry):
+    case = admission
+    registry.approve(case.item.id, None, ACTOR)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,),
+                   expected_revision=None)
+    committing, resume = Event(), Event()
+    new_reader = Identity("replacement-reader", may_read_references=True)
+    old_pair = (VersionRevision(case.item.id, 1),)
+    new_pair = (VersionRevision(case.item.id, 2),)
+
+    def pause_commit(_conn):
+        committing.set()
+        assert resume.wait(timeout=10)
+
+    event.listen(case.writer, "commit", pause_commit)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            changed = pool.submit(case.replace, case.item.id, case.policy,
+                                  allowed_subjects=(new_reader.subject,), expected_revision=1)
+            try:
+                assert committing.wait(timeout=10)
+                stale = pool.submit(case.replace, case.item.id, case.policy,
+                                    allowed_subjects=(case.reader.subject,), expected_revision=1)
+                assert check_eligible_versions(case.engine, case.reader, case.criteria, old_pair)
+                assert check_eligible_versions(case.engine, new_reader, case.criteria, new_pair) == ()
+            finally:
+                resume.set()
+            assert changed.result(timeout=10) == 2
+            with pytest.raises(DocumentError) as conflict:
+                stale.result(timeout=10)
+            assert conflict.value.code == "reference_policy_changed"
+    finally:
+        event.remove(case.writer, "commit", pause_commit)
+
+    assert check_eligible_versions(case.engine, case.reader, case.criteria, new_pair) == ()
+    assert check_eligible_versions(case.engine, new_reader, case.criteria, old_pair) == ()
+    assert check_eligible_versions(case.engine, new_reader, case.criteria, new_pair)
+
+
+def test_manifest_publication_is_atomic_and_audited(admission, registry, sessions):
+    case = admission
+    registry.approve(case.item.id, None, ACTOR)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+    entry = Requirement(uuid4(), "Voltage", "Required voltage", "numeric", frozenset({case.item.id}))
+    publish = partial(publish_manifest, case.writer, case.criteria, schema=sessions.schema)
+    assert load_manifest(case.engine, case.criteria) is None
+    assert publish((entry,), expected_revision=None) == 1
+    first = load_manifest(case.engine, case.criteria)
+    assert first.requirements == (entry,)
+    competing = replace(entry, input_name="Voltage at terminal")
+    committing, resume = Event(), Event()
+
+    def pause_commit(_conn):
+        committing.set()
+        assert resume.wait(timeout=10)
+
+    event.listen(case.writer, "commit", pause_commit)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            winner = pool.submit(publish, (competing,), expected_revision=1)
+            try:
+                assert committing.wait(timeout=10)
+                stale = pool.submit(publish, (entry,), expected_revision=1)
+                assert load_manifest(case.engine, case.criteria) == first
+            finally:
+                resume.set()
+            assert winner.result(timeout=10) == 2
+            with pytest.raises(DocumentError) as changed:
+                stale.result(timeout=10)
+            assert changed.value.code == "comparison_manifest_changed"
+    finally:
+        event.remove(case.writer, "commit", pause_commit)
+    second = load_manifest(case.engine, case.criteria)
+    assert second.id == first.id and second.revision == 2 and second.requirements == (competing,)
+    with sessions.migrator() as session:
+        history = session.execute(text("""
+            SELECT revision, published_by, published_by_oid, published_at, input_name
+            FROM reference_comparison_revisions JOIN reference_comparison_items USING (manifest_id, revision)
+            ORDER BY revision
+        """)).all()
+    assert [(row.revision, row.published_by, row.input_name) for row in history] == [
+        (1, sessions.operator, entry.input_name), (2, sessions.operator, competing.input_name),
+    ]
+    assert all(row.published_by_oid and row.published_at for row in history)
+
+
+def test_manifest_rejects_ineligible_versions_and_unassigned_operator(admission, registry, sessions):
+    case = admission
+    entry = Requirement(uuid4(), "Voltage", "Required voltage", "numeric", frozenset({case.item.id}))
+    publish = partial(publish_manifest, case.writer, case.criteria, schema=sessions.schema)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+    with pytest.raises(DocumentError) as draft:
+        publish((entry,), expected_revision=None)
+    assert draft.value.code == "comparison_manifest_ineligible_version"
+    registry.approve(case.item.id, None, ACTOR)
+    with pytest.raises(DocumentError) as unauthorized:
+        publish_manifest(case.writer, replace(case.criteria, project_id=uuid4()), (entry,),
+                         expected_revision=None, schema=sessions.schema)
+    assert unauthorized.value.status_code == 403
+    with pytest.raises(DocumentError) as empty:
+        publish((), expected_revision=None)
+    assert empty.value.status_code == 422
+    assert publish((entry,), expected_revision=None) == 1
+    case.replace(case.item.id, case.policy, allowed_subjects=(), expected_revision=1)
+    with pytest.raises(DocumentError) as revoked:
+        publish((entry,), expected_revision=1)
+    assert revoked.value.code == "comparison_manifest_ineligible_version"
+    assert load_manifest(case.engine, case.criteria).revision == 1
+    registry.archive(case.item.id, ACTOR)
+    with pytest.raises(DocumentError) as archived:
+        publish((entry,), expected_revision=1)
+    assert archived.value.code == "comparison_manifest_ineligible_version"
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM reference_comparison_items",
+    "UPDATE reference_comparison_manifests SET active_revision = NULL",
+    "DELETE FROM reference_comparison_revisions",
+    "SELECT reference_publish_manifest(NULL, NULL, NULL, NULL, NULL)",
+])
+def test_runtime_cannot_publish_or_change_manifest(sessions, sql):
+    with pytest.raises(DBAPIError) as rejected, sessions.engine.begin() as conn:
+        conn.execute(text(sql))
+    assert rejected.value.orig.sqlstate == "42501"
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO reference_retrieval_acl(version_id, subject) VALUES (NULL, 'forged')",
+    "DELETE FROM reference_retrieval_acl",
+    "UPDATE reference_retrieval_policy SET policy_revision = 1",
+    "TRUNCATE reference_retrieval_acl",
+])
+def test_runtime_cannot_change_retrieval_policy_or_acl(sessions, sql):
+    with pytest.raises(DBAPIError) as denied, sessions.engine.begin() as conn:
+        conn.exec_driver_sql(sql)
+    assert denied.value.orig.sqlstate == "42501"
+
+
+def test_policy_operator_cannot_claim_unassigned_documents_or_write_outside_project(admission, registry, valid_docx, sessions):
+    case = admission
+    unassigned = upload(registry, create_document(registry), "r1", valid_docx)
+    with pytest.raises(DocumentError) as unbound:
+        case.replace(unassigned.id, case.policy, allowed_subjects=(), expected_revision=None)
+    assert unbound.value.status_code == 403
+
+    other_project = uuid4()
+    with sessions.migrator.begin() as session:
+        session.execute(text("INSERT INTO reference_policy_projects VALUES (:document_id, :project)"),
+                        {"document_id": unassigned.document_id, "project": other_project})
+    with pytest.raises(DocumentError) as forbidden:
+        case.replace(unassigned.id, replace(case.policy, project_id=other_project),
+                     allowed_subjects=(), expected_revision=None)
+    assert forbidden.value.status_code == 403
+
+    with sessions.migrator.begin() as session:
+        session.execute(text("DELETE FROM reference_policy_operators WHERE project_id = :project"),
+                        {"project": case.policy.project_id})
+    with pytest.raises(DocumentError) as revoked:
+        case.replace(case.item.id, case.policy, allowed_subjects=(), expected_revision=None)
+    assert revoked.value.status_code == 403
+
+
+def test_policy_function_is_not_callable_by_runtime_and_operator_has_no_direct_writes(admission, sessions):
+    case = admission
+    with pytest.raises(DocumentError) as forbidden:
+        replace_policy(case.engine, case.item.id, case.policy, allowed_subjects=(), expected_revision=None,
+                       schema=sessions.schema)
+    assert forbidden.value.status_code == 403
+    with case.engine.connect() as conn:
+        assert not conn.scalar(text("SELECT has_function_privilege('public', :function, 'EXECUTE')"),
+                               {"function": f"{sessions.schema}.{POLICY_WRITE_FUNCTION}"})
+    with case.writer.connect() as conn:
+        assert conn.scalar(text("SELECT session_user")) == sessions.operator
+    schema = sessions.schema
+    for sql in (
+        f"DELETE FROM {schema}.reference_retrieval_acl",
+        f"UPDATE {schema}.reference_retrieval_policy SET policy_revision = 1",
+        f"DELETE FROM {schema}.reference_policy_operators",
+        f"UPDATE {schema}.reference_policy_projects SET project_id = gen_random_uuid()",
+    ):
+        with pytest.raises(DBAPIError) as denied, case.writer.begin() as conn:
+            conn.exec_driver_sql(sql)
+        assert denied.value.orig.sqlstate == "42501"
+
+
+def test_indexer_reads_only_project_eligible_versions_and_revalidates_acl(admission, registry, sessions, valid_docx,
+                                                                        index_services):
+    case = admission
+    project = case.policy.project_id
+    other_project = uuid4()
+    registry.approve(case.item.id, None, ACTOR)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+
+    for reason in ("draft", "archived", "no_policy", "no_acl", "expired", "unpublished", "other_project"):
+        doc = create_document(registry)
+        item = upload(registry, doc, "r1", valid_docx)
+        if reason != "draft":
+            registry.approve(item.id, None, ACTOR)
+        policy = replace(case.policy, project_id=other_project) if reason == "other_project" else case.policy
+        if reason == "expired":
+            policy = replace(policy, valid_until=datetime(2001, 1, 1, tzinfo=timezone.utc))
+        if reason == "unpublished":
+            policy = replace(policy, published=False)
+        authorize_operator(sessions, policy.project_id, doc.id)
+        if reason != "no_policy":
+            readers = () if reason == "no_acl" else (case.reader.subject,)
+            case.replace(item.id, policy, allowed_subjects=readers, expected_revision=None)
+        if reason == "archived":
+            registry.archive(item.id, ACTOR)
+
+    def run():
+        return reconcile_project(case.engine, registry.storage, registry.settings,
+                                 index_services.qdrant, project, index_services.embedder)
+
+    first = run()
+    points = index_services.collections[first.collection]["points"]
+    assert {point["payload"]["version_id"] for point in points.values()} == {str(case.item.id)}
+
+    case.replace(case.item.id, case.policy, allowed_subjects=("replacement",), expected_revision=1)
+    assert check_eligible_versions(case.engine, case.reader, case.criteria, (VersionRevision(case.item.id, 1),)) == ()
+
+    def revoke_during_upload():
+        case.replace(case.item.id, case.policy, allowed_subjects=(), expected_revision=2)
+
+    index_services.upload = revoke_during_upload
+    with pytest.raises(IndexingError, match="eligibility changed"):
+        run()
+    assert list(index_services.aliases.values()) == [first.collection]
+    index_services.upload = None
+    assert run().points == 0
+
+
+def test_postgres_advisory_lock_blocks_a_second_publisher(admission, registry, index_services):
+    case = admission
+    project = case.policy.project_id
+    alias = f"reference_chunks_{project.hex}_active"
+    key = int.from_bytes(sha256_hash(alias.encode()).digest()[:8], signed=True)
+    with case.engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        with pytest.raises(IndexingError, match="Another process"):
+            reconcile_project(case.engine, registry.storage, registry.settings,
+                              index_services.qdrant, project, index_services.embedder)
+    assert not index_services.aliases
+
+
+@pytest.mark.parametrize("change", ["archive", "acl"])
+def test_search_revalidates_postgres_after_candidates_and_originals(change, admission, registry, index_services,
+                                                            monkeypatch):
+    case = admission
+    registry.approve(case.item.id, None, ACTOR)
+    case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+    project = case.policy.project_id
+    qdrant, embedder = index_services.qdrant, index_services.embedder
+    published = reconcile_project(case.engine, registry.storage, registry.settings, qdrant, project, embedder)
+
+    def run():
+        return search.search_references(case.engine, registry.storage, registry.settings, qdrant, embedder,
+                                        case.reader, case.criteria, "документ", mode="dense_only")
+
+    assert run().hits
+    load = search._source_chunks
+
+    def load_then_revoke(*args):
+        hits = load(*args)
+        assert hits
+        if change == "archive":
+            registry.archive(case.item.id, ACTOR)
+        else:
+            case.replace(case.item.id, case.policy, allowed_subjects=("another-reader",), expected_revision=1)
+        return hits
+
+    monkeypatch.setattr(search, "_source_chunks", load_then_revoke)
+    with pytest.raises(DocumentError) as stale:
+        run()
+    assert stale.value.code == "reference_search_snapshot_changed"
+    assert qdrant.active_collection(f"reference_chunks_{project.hex}_active") == published.collection
+
+
+def test_ollama_hybrid_end_to_end(sessions, registry, ollama_embedding_settings):
+    settings = ollama_embedding_settings
+    if not settings.reference_qdrant_url:
+        pytest.skip("Set REFERENCE_QDRANT_TEST_URL for isolated end-to-end testing.")
+    key = settings.reference_qdrant_api_key.get_secret_value()
+    project = uuid4()
+    published_policy = PublicationPolicy(project, "contract", "controller", datetime(2000, 1, 1, tzinfo=timezone.utc),
+                                         published=True)
+    versions = []
+    for sample in CASES:
+        document = registry.create_document(DocumentCreate(title=sample.title, document_type="Specification"))
+        version = upload(registry, document, "r1", sample.docx())
+        registry.approve(version.id, None, ACTOR)
+        authorize_operator(sessions, project, document.id)
+        replace_policy(sessions.writer, version.id, published_policy, allowed_subjects=(ACTOR.subject,),
+                       expected_revision=None, schema=sessions.schema)
+        versions.append(version)
+    with (
+        httpx.Client(base_url=service_url(settings.reference_qdrant_url), headers={"api-key": key} if key else {},
+                     timeout=30, trust_env=False) as qdrant_http,
+        httpx.Client(base_url=service_url(settings.reference_embedding_url), timeout=90, trust_env=False) as ollama_http,
+    ):
+        adapter = Qdrant(qdrant_http)
+        adapter.verify_version()
+        embedder = configured_embeddings(ollama_http, settings)
+        result = reconcile_project(sessions.engine, registry.storage, settings, adapter, project, embedder)
+        assert result.changed and result.points == 2 * len(CASES)
+        assert not reconcile_project(sessions.engine, registry.storage, settings, adapter, project, embedder).changed
+
+    app = create_app(settings)
+    app.include_router(retrieval_router)
+    app.state.reference_registry = registry
+    app.state.reference_primary = sessions.engine
+    body = {"project_id": str(project), "authority": "contract", "scope": "controller", "top_k": 3}
+    expected = str(versions[0].id)
+    with TestClient(app) as client:
+        denied = client.post("/reference-search", json={**body, "query": CASES[0].exact_query},
+                             headers={"X-User-ID": ACTOR.subject})
+        assert denied.status_code == 401
+        app.dependency_overrides[verified_identity] = lambda: ACTOR
+        for mode, query in (
+            ("bm25_only", CASES[0].exact_query),
+            ("dense_only", CASES[0].semantic_query),
+            ("hybrid_rrf", CASES[0].exact_query + " " + CASES[0].semantic_query),
+        ):
+            response = client.post("/reference-search", json={**body, "query": query, "mode": mode})
+            assert response.status_code == 200, response.json()
+            payload = response.json()
+            assert payload["collection"] == result.collection
+            assert payload["hits"][0]["chunk"]["version_id"] == expected
+            assert all(hit["chunk"]["anchor"]["source_id"].startswith("word/document.xml:") for hit in payload["hits"])
+            print(f"{mode}: first source={payload['hits'][0]['chunk']['text']}")
+        registry.archive(versions[0].id, ACTOR)
+        response = client.post("/reference-search", json={**body, "query": CASES[0].exact_query, "mode": "bm25_only"})
+        assert response.status_code == 200
+        assert all(hit["chunk"]["version_id"] != expected for hit in response.json()["hits"])
+
+
+def test_reference_rag_evaluation(sessions, registry, ollama_embedding_settings, monkeypatch):
+    destination = os.getenv("REFERENCE_RAG_EVALUATION_OUTPUT")
+    rank_destination = os.getenv("REFERENCE_RAG_BRANCH_CAPTURE_OUTPUT")
+    settings = ollama_embedding_settings
+    if not (destination or rank_destination) or not settings.reference_qdrant_url:
+        pytest.skip("Configure a retrieval evaluation output and REFERENCE_QDRANT_TEST_URL.")
+    corpus_data, dataset_digest = rag_eval.dataset()
+    project = rag_eval.fixture_id("project", "primary")
+    foreign = rag_eval.fixture_id("project", "foreign")
+    policy = PublicationPolicy(project, "contract", "technical", datetime(2000, 1, 1, tzinfo=timezone.utc),
+                               published=True)
+    sources, documents = {}, {}
+    for spec in corpus_data["documents"]:
+        key, state = spec["key"], spec.get("state", "eligible")
+        family = spec.get("family", key)
+        document_id, version_id = rag_eval.fixture_id("document", family), rag_eval.fixture_id("version", key)
+        project_id = foreign if state == "foreign" else project
+        data = rag_eval.make_docx(spec["text"])
+        validate_docx(data, registry.settings)
+        digest = sha256(data)
+        with registry.sessions.begin() as session:
+            if family not in documents:
+                session.add(ReferenceDocument(id=document_id, title=family, document_type="Synthetic"))
+                session.flush()
+            session.add(DocumentVersion(
+                id=version_id, document_id=document_id, version_number=spec.get("revision", "r1"),
+                sha256=digest, storage_key=registry.storage.put(data, digest),
+                original_filename=f"{key}.docx", size_bytes=len(data),
+            ))
+        if family not in documents:
+            authorize_operator(sessions, project_id, document_id)
+        chunk_id = None
+        if state != "draft":
+            version = registry.approve(version_id, documents.get(family), ACTOR)
+            chunk, = build_chunks(version, registry.storage, registry.settings)
+            assert chunk.text == spec["text"]
+            chunk_id = str(chunk.chunk_id)
+        documents[family] = version_id
+        readers = {"restricted": ("fixture-lab",), "foreign": ("fixture-foreign",)}.get(state, (ACTOR.subject,))
+        replace_policy(sessions.writer, version_id, replace(policy, project_id=project_id),
+                       allowed_subjects=readers, expected_revision=None, schema=sessions.schema)
+        sources[key] = {**spec, "state": state, "project_id": str(project_id), "readers": list(readers),
+                        "document_id": str(document_id), "version_id": str(version_id), "chunk_id": chunk_id}
+
+    queries = []
+    for query in corpus_data["queries"]:
+        assert all(sources[key]["state"] == "eligible" for key in query["grades"])
+        queries.append({
+            **query, "project_id": str(project), "subject": ACTOR.subject, "authority": policy.authority,
+            "scope": policy.scope, "judgments": [
+                {"version_id": sources[key]["version_id"], "chunk_id": sources[key]["chunk_id"], "grade": grade}
+                for key, grade in query["grades"].items()
+            ],
+        })
+
+    qdrant_key = settings.reference_qdrant_api_key.get_secret_value()
+    with (
+        httpx.Client(base_url=service_url(settings.reference_qdrant_url),
+                     headers={"api-key": qdrant_key} if qdrant_key else {}, timeout=30, trust_env=False) as qdrant_http,
+        httpx.Client(base_url=service_url(settings.reference_embedding_url), timeout=90, trust_env=False) as ollama_http,
+    ):
+        qdrant = Qdrant(qdrant_http)
+        qdrant_version = qdrant_http.get("").raise_for_status().json()["version"]
+        assert qdrant_version == "1.18.3"
+        embedder = configured_embeddings(ollama_http, settings)
+        publisher = partial(reconcile_project, sessions.engine, registry.storage, settings, qdrant, embedder=embedder)
+        main_index = publisher(project)
+        foreign_index = publisher(foreign)
+        published_ids = qdrant.point_ids(main_index.collection)
+        assert published_ids == {source["chunk_id"] for source in sources.values()
+                                 if source["state"] in {"eligible", "stale", "restricted"}}
+        assert foreign_index.points == 1
+        manifest = qdrant.metadata(main_index.collection)
+        ollama_version = ollama_http.get("api/version").raise_for_status().json()["version"]
+
+    # Keep the archived bulletin in the physical collection as a deliberate stale candidate.
+    registry.archive(rag_eval.fixture_id("version", "stale"), ACTOR)
+    app = create_app(settings)
+    app.include_router(retrieval_router)
+    app.state.reference_registry = registry
+    app.state.reference_primary = sessions.engine
+    request = {"project_id": str(project), "authority": policy.authority, "scope": policy.scope}
+    pairs = {(source["version_id"], source["chunk_id"]): source for source in sources.values() if source["chunk_id"]}
+    with TestClient(app) as client:
+        assert client.post("/reference-search", json={**request, "query": "IP67"},
+                           headers={"X-User-ID": ACTOR.subject}).status_code == 401
+        app.dependency_overrides[verified_identity] = lambda: ACTOR
+        denied_project = client.post("/reference-search", json={**request, "project_id": str(foreign), "query": "IP67"})
+        app.dependency_overrides[verified_identity] = lambda: Identity("fixture-no-acl", may_read_references=True)
+        denied_acl = client.post("/reference-search", json={**request, "query": "IP67"})
+        app.dependency_overrides[verified_identity] = lambda: ACTOR
+        assert denied_project.status_code == denied_acl.status_code == 403
+        if rank_destination:
+            branch_results = []
+            fuse = search._fuse
+
+            def capture(branches, k, weights):
+                branch_results.append([
+                    [{"chunk_id": str(pid), "version_id": str(version.version_id), "score": score}
+                     for pid, version, score in branch]
+                    for branch in branches
+                ])
+                return fuse(branches, k, weights)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(search, "_fuse", capture)
+                observations = rag_eval.measure(client, request, queries, pairs, modes=("hybrid_rrf",), repeats=1,
+                                                warmup=False)
+            for observation, (lexical, dense) in zip(observations, branch_results, strict=True):
+                observation["branches"] = {"bm25": lexical, "dense": dense}
+        else:
+            observations = rag_eval.measure(client, request, queries, pairs)
+
+    evidence = {
+        "dataset_sha256": dataset_digest, "project_id": str(project), "qdrant_version": qdrant_version,
+        "ollama_version": ollama_version, "manifest": manifest, "rrf_k": settings.reference_rrf_k,
+        "top_k": rag_eval.TOP_K, "repeats": rag_eval.REPEATS, "sources": list(sources.values()),
+        "queries": queries, "observations": observations,
+        "safety": {"forged_identity": 401, "foreign_project": 403, "identity_without_acl": 403,
+                   "forbidden_hits": 0, "stale_and_restricted_points_in_active_index": True},
+    }
+    if rank_destination:
+        evidence["repeats"] = 1
+        evidence["weights"] = [str(settings.reference_rrf_bm25_weight), str(settings.reference_rrf_dense_weight)]
+    path = Path(rank_destination or destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not rank_destination:
+        print(json.dumps(rag_eval.summarize(evidence)["groups"]["all"], ensure_ascii=True))
+
+
+def _comparison_upload(registry, fixture, document, revision):
+    results = []
+
+    def extract(data, settings, provider, *, parser, **options):
+        assert parser == "docling" and data == fixture.data
+        sources = load_sources(data, settings, "ooxml")[0]
+        refs = {source_ref(source): source.id for source in sources if source.citable}
+        result = run_extraction(data, settings, provider, parser="ooxml",
+                                transport=mock_transport(fixture, source_refs=refs), **options)
+        results.append(result)
+        return result
+
+    started = perf_counter()
+    item = upload(registry, document, revision, fixture.data)
+    uploaded = perf_counter()
+    initial = registry.extractor
+    try:
+        registry.extractor = extract
+        snapshot = registry.extract(item.id, ExtractionRequest(request_id=uuid4()))
+    finally:
+        registry.extractor = initial
+    elapsed = {"upload": (uploaded - started) * 1000, "b1": (perf_counter() - uploaded) * 1000}
+    result, = results
+    assert result.document_sha256 == item.sha256 == sha256(fixture.data)
+    assert snapshot.status == "completed" and not result.issues
+    assert len(snapshot.parameters) == len(result.fields) == len(fixture.gold)
+    assert all(field.status == "verified" and field.quote_origin == "source_ref_verified" for field in result.fields)
+    for parameter, field in zip(snapshot.parameters, result.fields, strict=True):
+        evidence = parameter.evidence
+        assert (evidence.source_id, evidence.quote, evidence.quote_start, evidence.quote_end) == (
+            field.source_id, field.quote, field.quote_start, field.quote_end,
+        )
+    return item, result, snapshot.id, elapsed
+
+
+def _comparison_evidence(claim, data, settings):
+    sources = {source.id: source for source in load_sources(data, settings, "ooxml")[0]}
+    for citation in (claim.citation, claim.label):
+        if citation is not None:
+            anchor = citation.anchor
+            source = sources[anchor.source_id]
+            assert anchor.source_id.startswith("word/document.xml:")
+            assert source.text[anchor.start:anchor.end] == citation.text
+
+
+def test_comparison_evaluation(sessions, registry, ollama_embedding_settings, monkeypatch):
+    destination = os.getenv("REFERENCE_COMPARISON_EVALUATION_OUTPUT")
+    settings = ollama_embedding_settings
+    if not destination or not settings.reference_qdrant_url:
+        pytest.skip("Set REFERENCE_COMPARISON_EVALUATION_OUTPUT and REFERENCE_QDRANT_TEST_URL.")
+    assert settings.reference_rrf_k == 60
+    assert (settings.reference_rrf_bm25_weight, settings.reference_rrf_dense_weight) == (0.5, 0.5)
+    project, foreign = uuid4(), uuid4()
+    policies = {pid: PublicationPolicy(pid, "contract", "controller", datetime(2000, 1, 1, tzinfo=timezone.utc),
+                                       published=True) for pid in (project, foreign)}
+    specifications = {}
+    approvals = []
+    writer = partial(replace_policy, sessions.writer, schema=sessions.schema)
+    publisher = partial(publish_manifest, sessions.writer, schema=sessions.schema)
+    fixtures = {**compare_eval.REFERENCES, "missing_U03": compare_eval.REFERENCES["annex"],
+                "missing_U04": compare_eval.REFERENCES["annex"]}
+    for key, fixture in fixtures.items():
+        pid = foreign if key == "foreign" else project
+        previous = specifications["spec_r1"] if key == "spec_r2" else None
+        document = registry.get_document(previous.document_id) if previous else create_document(registry)
+        if not previous:
+            authorize_operator(sessions, pid, document.id)
+        item, _, extraction_id, elapsed = _comparison_upload(registry, fixture, document,
+                                                             "r2" if previous else "r1")
+        started = perf_counter()
+        approved = registry.approve(item.id, previous.id if previous else None, ACTOR)
+        elapsed["approval"] = (perf_counter() - started) * 1000
+        started = perf_counter()
+        writer(item.id, policies[pid], allowed_subjects=("fixture-foreign" if pid == foreign else ACTOR.subject,),
+               expected_revision=None)
+        elapsed["policy"] = (perf_counter() - started) * 1000
+        specifications[key] = approved
+        approvals.append({"key": key, "project_id": pid, "document_id": approved.document_id,
+                          "version_id": approved.id, "revision": approved.version_number,
+                          "source_sha256": approved.sha256, "extraction_id": extraction_id, "ms": elapsed})
+    assert registry.get_version(specifications["spec_r1"].id).status == "archived"
+    ids = {key: item.document_id for key, item in specifications.items()}
+    ms = {}
+
+    def observe(label, elapsed):
+        ms[label] = ms.get(label, 0) + elapsed * 1000
+
+    def received(response):
+        if response.request.url.path.endswith("/api/embed"):
+            response.read()
+            observe("embedding_http", perf_counter() - response.request.extensions["comparison_started"])
+
+    def sending(request):
+        request.extensions["comparison_started"] = perf_counter()
+
+    def before_sql(_conn, _cursor, _statement, _params, context, _executemany):
+        context.comparison_started = perf_counter()
+
+    def after_sql(_conn, _cursor, _statement, _params, context, _executemany):
+        observe("postgres_sql", perf_counter() - context.comparison_started)
+
+    with (
+        httpx.Client(base_url=service_url(settings.reference_qdrant_url),
+                     timeout=30, trust_env=False) as qdrant_http,
+        httpx.Client(base_url=service_url(settings.reference_embedding_url), timeout=90, trust_env=False,
+                     event_hooks={"request": [sending], "response": [received]}) as ollama_http,
+    ):
+        qdrant = Qdrant(qdrant_http)
+        qdrant_version = qdrant_http.get("").raise_for_status().json()["version"]
+        ollama_version = ollama_http.get("api/version").raise_for_status().json()["version"]
+        assert qdrant_version == "1.18.3"
+        embedder = configured_embeddings(ollama_http, settings)
+        assert embedder.version.startswith("nomic-embed-text:latest@sha256:")
+        generations = []
+        for pid in (project, foreign):
+            ms.clear()
+            started = perf_counter()
+            indexed = reconcile_project(sessions.engine, registry.storage, settings, qdrant, pid, embedder)
+            generations.append({**asdict(indexed), "ms": {"total": (perf_counter() - started) * 1000, **ms},
+                                "manifest": qdrant.metadata(indexed.collection)})
+        active = generations[0]["collection"]
+        points_before = qdrant.point_ids(active)
+        assert points_before and generations[1]["points"]
+        missing_manifest = compare_eval.SCENARIOS[0]
+        _, extracted, _, _ = _comparison_upload(registry, missing_manifest.source, create_document(registry), "r1")
+        no_catalog, = comparison.compare_document(
+            missing_manifest.source.data, extracted,
+            (Binding(missing_manifest.name, missing_manifest.name,
+                     frozenset(ids[key] for key in missing_manifest.mandatory), missing_manifest.kind),),
+            primary=sessions.engine, storage=registry.storage, settings=settings, qdrant=qdrant, embedder=embedder,
+            identity=ACTOR, criteria=RetrievalCriteria(project, "contract", "controller"),
+        )
+        assert (no_catalog.status, no_catalog.reason) == ("unknown", "authoritative_requirements_unavailable")
+        assert no_catalog.references == ()
+
+        raw_query = qdrant.query
+
+        def qdrant_query(*args, **kwargs):
+            started = perf_counter()
+            try:
+                return raw_query(*args, **kwargs)
+            finally:
+                observe("qdrant_query", perf_counter() - started)
+
+        monkeypatch.setattr(qdrant, "query", qdrant_query)
+        raw_search = comparison.search_references
+        rows = []
+        saved = {}
+        heads = {}
+        event.listen(sessions.engine, "before_cursor_execute", before_sql)
+        event.listen(sessions.engine, "after_cursor_execute", after_sql)
+        try:
+            for case in compare_eval.SCENARIOS:
+                pid = foreign if case.situation == "foreign_project" else project
+                criteria = RetrievalCriteria(pid, policies[pid].authority, policies[pid].scope)
+                requirement = uuid4()
+                keys = tuple(f"missing_{case.key}" if key == "missing" else key for key in case.mandatory)
+                item_versions = frozenset(specifications[key].id for key in keys)
+                entry = Requirement(requirement, case.name, case.name, case.kind, item_versions)
+                if case.key == "U08":
+                    with pytest.raises(DocumentError) as forbidden:
+                        publisher(criteria, (entry,), expected_revision=heads.get(pid))
+                    assert forbidden.value.code == "comparison_manifest_ineligible_version"
+                    entry = replace(entry, version_ids=frozenset({specifications["spec_r2"].id}))
+                revision = heads[pid] = publisher(criteria, (entry,), expected_revision=heads.get(pid))
+                if case.key in {"U03", "U04"}:
+                    registry.archive(specifications[f"missing_{case.key}"].id, ACTOR)
+                ms.clear()
+                document = create_document(registry)
+                started = perf_counter()
+                item, extracted, extraction_id, elapsed = _comparison_upload(registry, case.source, document, "r1")
+                mandatory = frozenset(ids[key] for key in keys)
+                configured = mandatory
+                if case.situation == "incomplete_binding":
+                    configured -= {ids["annex"]}
+                binding = Binding(case.name, case.name, configured, case.kind)
+                options = dict(primary=sessions.engine, storage=registry.storage, settings=settings, qdrant=qdrant,
+                               embedder=embedder, identity=ACTOR, criteria=criteria)
+                hits, changes = [], []
+
+                def search_then_change(*args, **kwargs):
+                    assert kwargs["mode"] == "hybrid_rrf"
+                    search_started = perf_counter()
+                    result = raw_search(*args, **kwargs)
+                    observe("retrieval", perf_counter() - search_started)
+                    hits.extend(hit.chunk.version_id for hit in result.hits)
+                    if case.situation == "acl_change":
+                        target = specifications["current"]
+                        assert target.id in hits and not changes
+                        writer(target.id, policies[project], allowed_subjects=("fixture-other",), expected_revision=1)
+                        changes.append("acl_policy_revision_incremented")
+                    if case.situation == "archive":
+                        target = specifications["annex"]
+                        assert target.id in hits and not changes
+                        registry.archive(target.id, ACTOR)
+                        changes.append("reference_archived")
+                    return result
+
+                decision = None
+                comparison_started = perf_counter()
+                with monkeypatch.context() as patch:
+                    patch.setattr(comparison, "search_references", search_then_change)
+                    try:
+                        results = comparison.compare_document(case.source.data, extracted, (binding,), **options)
+                    except DocumentError as exc:
+                        actual, detail = f"error:{exc.status_code}", exc.code
+                    else:
+                        decision, = results
+                        assert decision.requirement_id == requirement and decision.manifest_revision == revision
+                        actual, detail = decision.status, decision.reason
+                        assert results.complete == (actual != "unknown")
+                elapsed["comparison"] = (perf_counter() - comparison_started) * 1000
+                total = (perf_counter() - started) * 1000
+                rows.append({
+                    "key": case.key, "scenario": case.title, "expected": case.expected, "actual": actual, "reason": detail,
+                    "input_version_id": item.id, "input_sha256": item.sha256, "input_extraction_id": extraction_id,
+                    "input_verified_fields": [field.model_dump() for field in extracted.fields],
+                    "mandatory_documents": sorted(mandatory), "bound_documents": sorted(configured),
+                    "retrieved_versions": hits, "changes_after_retrieval": changes,
+                    "comparison": asdict(decision) if decision else None, "ms": {**elapsed, **ms, "total": total},
+                })
+                assert specifications["foreign"].id not in hits and specifications["spec_r1"].id not in hits
+                if decision:
+                    for claim in decision.input_evidence:
+                        _comparison_evidence(claim, case.source.data, settings)
+                    comparison.revalidate_references(sessions.engine, ACTOR, criteria, decision.references)
+                    for reference in decision.references:
+                        assert reference.version.document_id in mandatory
+                        key = next(key for key, spec in specifications.items() if spec.id == reference.version.version_id)
+                        original = fixtures[key].data
+                        assert reference.version.source_hash == sha256(original)
+                        assert reference.version.revision == specifications[key].version_number
+                        _comparison_evidence(reference.claim, original, settings)
+                    if actual in {"match", "mismatch", "not_applicable"}:
+                        assert decision.rule and {reference.version.document_id for reference in decision.references} == mandatory
+                    comparison.revalidate_comparison(sessions.engine, ACTOR, results)
+                    saved[case.key] = results
+                if case.key == "M04":
+                    def replace_after_search(*args, **kwargs):
+                        result = raw_search(*args, **kwargs)
+                        heads[pid] = publisher(criteria, (entry,), expected_revision=revision)
+                        return result
+
+                    with monkeypatch.context() as patch:
+                        patch.setattr(comparison, "search_references", replace_after_search)
+                        with pytest.raises(DocumentError) as changed:
+                            comparison.compare_document(case.source.data, extracted, (), **options)
+                    assert changed.value.code == "comparison_reference_snapshot_changed"
+                    with pytest.raises(DocumentError) as stale:
+                        comparison.revalidate_comparison(sessions.engine, ACTOR, saved[case.key])
+                    assert stale.value.code == "comparison_reference_snapshot_changed"
+        finally:
+            event.remove(sessions.engine, "before_cursor_execute", before_sql)
+            event.remove(sessions.engine, "after_cursor_execute", after_sql)
+        assert qdrant.point_ids(active) == points_before
+
+    criteria = RetrievalCriteria(project, "contract", "controller")
+    for key in ("M03", "M01"):
+        with pytest.raises(DocumentError) as changed:
+            comparison.revalidate_references(sessions.engine, ACTOR, criteria, saved[key].results[0].references)
+        assert changed.value.code == "comparison_reference_snapshot_changed"
+        with pytest.raises(DocumentError) as changed:
+            comparison.revalidate_comparison(sessions.engine, ACTOR, saved[key])
+        assert changed.value.code == "comparison_reference_snapshot_changed"
+
+    summary = compare_eval.summarize(rows)
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"qdrant_version": qdrant_version, "ollama_version": ollama_version,
+                                "embedding_version": embedder.version, "rrf_k": settings.reference_rrf_k,
+                                "rrf_weights": [str(settings.reference_rrf_bm25_weight),
+                                                str(settings.reference_rrf_dense_weight)],
+                                "approvals": approvals, "generations": generations, "scenarios": rows,
+                                "summary": summary, "saved_reference_rejected_after_change": ["M03", "M01"],
+                                "manifest_replaced_after_retrieval": {"comparison": 409, "saved_verdict": 409},
+                                "no_authoritative_manifest": asdict(no_catalog)},
+                               ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    for case, row in zip(compare_eval.SCENARIOS, rows, strict=True):
+        assert row["actual"] == case.expected, row
+    by_key = {row["key"]: row for row in rows}
+    assert by_key["U05"]["reason"] == "incomplete_reference_binding"
+    assert by_key["U01"]["reason"] == "missing_required_parameter"
+    recovered = by_key["V05"]
+    assert not recovered["input_verified_fields"] and recovered["comparison"]["extraction_incomplete"]
+    assert recovered["comparison"]["claim"]["citation"]["text"] == f"{compare_eval.CURRENT}: 2,5 A"
+    assert by_key["A01"]["reason"] == "reference_access_denied"
+    assert all(by_key[key]["reason"] == "comparison_reference_snapshot_changed" for key in ("A02", "A03"))
+    assert [row["changes_after_retrieval"] for row in rows[-2:]] == [["acl_policy_revision_incremented"],
+                                                                    ["reference_archived"]]
