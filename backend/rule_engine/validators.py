@@ -23,7 +23,8 @@ class Validator:
     version: int
     parameters: type[BaseModel]
     input_count: int
-    run: Callable[[BaseModel, tuple[Fact, ...]], Decision]
+    run: Callable[[BaseModel, tuple[BaseModel, ...]], Decision]
+    input_types: tuple[type[BaseModel], ...] | None = None
 
 
 class ValidatorRegistry:
@@ -38,6 +39,10 @@ class ValidatorRegistry:
                     or not 1 <= validator.version <= MAX_REVISION or key in entries
                     or type(validator.input_count) is not int or not 0 <= validator.input_count <= MAX_INPUTS
                     or config.get("extra") != "forbid" or config.get("strict") is not True
+                    or (validator.input_types is not None and (
+                        len(validator.input_types) != validator.input_count
+                        or any(not issubclass(item, BaseModel) for item in validator.input_types)
+                    ))
                     or config.get("frozen") is not True or not callable(validator.run)):
                 raise ValueError("Invalid or duplicate validator registration.")
             entries[key] = validator
@@ -50,22 +55,28 @@ class ValidatorRegistry:
             raise ValueError("Unregistered validator or version.") from None
 
 
+def fact_text(fact: Fact) -> tuple[str | None, str | None]:
+    """Render a typed scalar for the existing C3.1 normalizer."""
+    if fact.data_type == "decimal":
+        if not _NUMERIC_FACT.fullmatch(fact.value):
+            return None, "invalid_value"
+        if fact.unit is not None and fact.unit not in UNITS:
+            return None, "invalid_unit"
+        return (f"{fact.value} {fact.unit}" if fact.unit is not None else fact.value), None
+    if fact.data_type == "boolean":
+        return ("true" if fact.value else "false"), None
+    if fact.data_type == "date" and fact.value != fact.value.strip():
+        return None, "invalid_value"
+    return fact.value, None
+
+
 def _compare(rule: Rule, facts: tuple[Fact, ...]) -> Decision:
     fact, = facts
     if fact.data_type != rule.data_type:
         return Decision(status="unknown", reason="incompatible_fact_type")
-    if fact.data_type == "decimal":
-        if not _NUMERIC_FACT.fullmatch(fact.value):
-            return Decision(status="unknown", reason="invalid_value")
-        if fact.unit is not None and fact.unit not in UNITS:
-            return Decision(status="unknown", reason="invalid_unit")
-        raw = f"{fact.value} {fact.unit}" if fact.unit is not None else fact.value
-    elif fact.data_type == "boolean":
-        raw = "true" if fact.value else "false"
-    else:
-        if fact.data_type == "date" and fact.value != fact.value.strip():
-            return Decision(status="unknown", reason="invalid_value")
-        raw = fact.value
+    raw, reason = fact_text(fact)
+    if raw is None:
+        return Decision(status="unknown", reason=reason)
     value = rule.parse(raw)
     if value is None:
         return Decision(status="unknown", reason="invalid_value")

@@ -110,7 +110,9 @@ def compile_program(source: bytes, registry: ValidatorRegistry = DEFAULT_REGISTR
         if len(spec.inputs) != validator.input_count or len(set(spec.inputs)) != len(spec.inputs):
             raise ValueError("Invalid validator inputs.")
         graph[positions[spec.id]] = tuple(positions[key] for key in spec.depends_on)
-        compiled.append(_CompiledRule(spec, validator, validator.parameters.model_validate(spec.parameters)))
+        # JSON arrays are allowed by strict tuple contracts, as in the main DSL.
+        parameters = validator.parameters.model_validate_json(json.dumps(spec.parameters, ensure_ascii=True))
+        compiled.append(_CompiledRule(spec, validator, parameters))
     try:
         order = tuple(TopologicalSorter(graph).static_order())
     except CycleError:
@@ -128,19 +130,22 @@ def _condition_applies(condition: Condition, decisions: dict[str, Decision]) -> 
     return all(values) if condition.op == "all" else any(values)
 
 
-def _run(rule: _CompiledRule, facts: dict[str, Fact | None], decisions: dict[str, Decision]) -> Decision:
+def _run(rule: _CompiledRule, facts: dict[str, BaseModel | None], decisions: dict[str, Decision]) -> Decision:
     spec = rule.definition
     if any(decisions[key].status == "unknown" for key in spec.depends_on):
         return Decision(status="unknown", reason="unknown_dependency")
     if spec.when is not None and not _condition_applies(spec.when, decisions):
         return Decision(status="not_applicable", reason="condition_false")
     selected = []
-    for key in spec.inputs:
+    types = rule.validator.input_types or (Fact,) * rule.validator.input_count
+    for key, expected_type in zip(spec.inputs, types, strict=True):
         if key not in facts:
             return Decision(status="unknown", reason="missing_fact")
         fact = facts[key]
         if fact is None:
             return Decision(status="unknown", reason="invalid_fact")
+        if not isinstance(fact, expected_type):
+            return Decision(status="unknown", reason="incompatible_input_type")
         selected.append(fact)
     try:
         decision = rule.validator.run(rule.parameters.model_copy(deep=True), tuple(selected))
@@ -163,10 +168,19 @@ def evaluate_program(program: CompiledProgram, data: dict[str, object]) -> Evalu
             facts[key] = Fact.model_validate(raw)
         except ValidationError:
             facts[key] = None
+    return _evaluate(program, facts)
+
+
+def _evaluate(program: CompiledProgram, facts: dict[str, BaseModel | None],
+              blocked_match_reason: str | None = None) -> Evaluation:
+    """Execute facts from the scalar parser or a trusted structured adapter."""
     decisions = {}
     for index in program._execution_order:
         rule = program._rules[index]
-        decisions[rule.definition.id] = _run(rule, facts, decisions)
+        decision = _run(rule, facts, decisions)
+        if blocked_match_reason is not None and decision.status == "match":
+            decision = Decision(status="unknown", reason=blocked_match_reason)
+        decisions[rule.definition.id] = decision
     results = tuple(RuleResult(rule_id=item.definition.id, validator=item.validator.id,
                                validator_version=item.validator.version, decision=decisions[item.definition.id])
                     for item in program._rules)
