@@ -106,7 +106,11 @@ def _admitted(primary, identity, criteria):
 
 def _snapshot(primary: Engine, identity: Identity | None, criteria: RetrievalCriteria):
     with primary.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
-        return _admitted(connection, identity, criteria), load_manifest(connection, criteria)
+        admitted = _admitted(connection, identity, criteria)
+        manifest = load_manifest(connection, criteria, identity)
+        if manifest and manifest.profile and identity.organization_id != manifest.profile.organization_id:
+            raise DocumentError("reference_access_denied", "Недостаточно прав для этого профиля.", 403)
+        return admitted, manifest
 
 
 def _manifest_versions(manifest: Manifest, eligible) -> frozenset[EligibleVersion]:
@@ -136,10 +140,18 @@ def _original(primary, storage, settings, version):
 
 
 def _reference_rule(claim, requirement, version):
-    if label_key(claim.raw_value).casefold() in _INAPPLICABLE:
+    if requirement.specification is None and label_key(claim.raw_value).casefold() in _INAPPLICABLE:
         return ReferenceEvidence(version, claim, None, "explicit_not_applicable")
-    value = normalize_value(claim.raw_value, requirement.kind)
+    value = _normalize(claim.raw_value, requirement)
+    if requirement.specification and value != requirement.specification.declared():
+        value = None
     return ReferenceEvidence(version, claim, value, value.rule if value else None)
+
+
+def _normalize(raw: str, requirement: Requirement):
+    if requirement.specification:
+        return requirement.specification.parse(raw)
+    return normalize_value(raw, requirement.kind)
 
 
 def _locates(hit: SearchHit, reference: ReferenceEvidence) -> bool:
@@ -186,7 +198,7 @@ def _observe(requirement, extraction, sources, notes) -> _Observation:
         if notes:
             return _Observation(reason="extraction_incomplete", incomplete=True)
         return _Observation(reason="missing_required_parameter", incomplete=incomplete)
-    values = [normalize_value(claim.raw_value, requirement.kind) for claim in claims]
+    values = [_normalize(claim.raw_value, requirement) for claim in claims]
     distinct = {(value.interval, value.identifier) if value else claim.raw_value
                 for claim, value in zip(claims, values, strict=True)}
     if len(distinct) != 1:
@@ -263,10 +275,11 @@ def compare_document(
         raise _snapshot_changed()
     if _manifest_versions(manifest, current) != versions:
         raise _snapshot_changed()
-    if any(result.status == "unknown" for result in results):
+    if any(result.status == "unknown" and (item.specification is None or item.specification.required)
+           for result, item in zip(results, manifest.requirements, strict=True)):
         unfinished = tuple(replace(result, status="unknown", reason="comparison_incomplete")
                            if result.status == "match" else result for result in results)
         return ComparisonReport(criteria, manifest, versions, unfinished, "unknown", False)
-    status = ("mismatch" if any(result.status == "mismatch" for result in results)
-              else "match" if any(result.status == "match" for result in results) else "not_applicable")
-    return ComparisonReport(criteria, manifest, versions, tuple(results), status, True)
+    statuses = {result.status for result in results}
+    status = next(value for value in ("mismatch", "match", "unknown", "not_applicable") if value in statuses)
+    return ComparisonReport(criteria, manifest, versions, tuple(results), status, status != "unknown")

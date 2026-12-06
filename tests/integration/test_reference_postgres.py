@@ -12,7 +12,7 @@ from secrets import token_hex
 from threading import Barrier, Event
 from time import perf_counter
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import httpx
@@ -28,14 +28,19 @@ from backend.api.retrieval import router as retrieval_router
 from backend.comparison import service as comparison
 from backend.comparison.admin import publish_manifest
 from backend.comparison.catalog import Requirement, load_manifest
+from backend.comparison.profile_admin import change_profile
+from backend.comparison.profiles import ProfileDraft, ProfileInfo, ProfileRequirement, Rule
 from backend.comparison.matching import Binding
 from backend.core.config import Settings
 from backend.documents.errors import DocumentError
 from backend.documents.security import DOCX_MIME, validate_docx
+from backend.extraction.schemas import ExtractionResult
 from backend.extraction.service import run_extraction, source_ref
 from backend.extraction.sources import load_sources
 from backend.main import create_app
-from backend.references.database import MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION, postgres_url, registry_sessions
+from backend.references.database import (
+    MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION, PROFILE_WRITE_FUNCTION, postgres_url, registry_sessions,
+)
 from backend.references.models import DocumentVersion, Extraction, ParameterEvidence, ReferenceDocument
 from backend.references.roles import grant_runtime
 from backend.references.schemas import DocumentCreate, ExtractionRequest
@@ -83,18 +88,25 @@ def sessions():
                                    hide_parameters=True)
     writer = create_engine(url.set(username=operator, password=password), hide_parameters=True)
 
-    def migrate():
+    def migrate(*, exercise_profile_acl_upgrade=False):
         config = Config(str(ALEMBIC))
         with migration_engine.begin() as conn:
             config.attributes["connection"] = conn
+            if exercise_profile_acl_upgrade:
+                command.upgrade(config, "0006_industry_profiles")
+                view = f"{schema}.reference_comparison_requirements"
+                assert conn.scalar(text("SELECT has_table_privilege('c1_runtime', :view, 'SELECT')"), {"view": view}) is False
+                conn.exec_driver_sql(f"GRANT SELECT ON {view} TO c1_runtime")
+                conn.exec_driver_sql(f"GRANT SELECT (profile) ON {view} TO c1_runtime")
             command.upgrade(config, "head")
             grant_runtime(conn, role=runtime, schema=schema)
             conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA {schema} TO {operator}")
             conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{POLICY_WRITE_FUNCTION} TO {operator}")
             conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{MANIFEST_WRITE_FUNCTION} TO {operator}")
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{PROFILE_WRITE_FUNCTION} TO {operator}")
 
     try:
-        migrate()
+        migrate(exercise_profile_acl_upgrade=bool(os.getenv("C1_RUNTIME_TEST_DATABASE_URL")))
         yield SimpleNamespace(factory=registry_sessions(runtime_engine), migrate=migrate, schema=schema,
                               engine=runtime_engine, migrator=registry_sessions(migration_engine),
                               operator=operator, writer=writer)
@@ -524,9 +536,9 @@ def test_manifest_publication_is_atomic_and_audited(admission, registry, session
     case.replace(case.item.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
     entry = Requirement(uuid4(), "Voltage", "Required voltage", "numeric", frozenset({case.item.id}))
     publish = partial(publish_manifest, case.writer, case.criteria, schema=sessions.schema)
-    assert load_manifest(case.engine, case.criteria) is None
+    assert load_manifest(case.engine, case.criteria, case.reader) is None
     assert publish((entry,), expected_revision=None) == 1
-    first = load_manifest(case.engine, case.criteria)
+    first = load_manifest(case.engine, case.criteria, case.reader)
     assert first.requirements == (entry,)
     competing = replace(entry, input_name="Voltage at terminal")
     committing, resume = Event(), Event()
@@ -542,7 +554,7 @@ def test_manifest_publication_is_atomic_and_audited(admission, registry, session
             try:
                 assert committing.wait(timeout=10)
                 stale = pool.submit(publish, (entry,), expected_revision=1)
-                assert load_manifest(case.engine, case.criteria) == first
+                assert load_manifest(case.engine, case.criteria, case.reader) == first
             finally:
                 resume.set()
             assert winner.result(timeout=10) == 2
@@ -551,7 +563,7 @@ def test_manifest_publication_is_atomic_and_audited(admission, registry, session
             assert changed.value.code == "comparison_manifest_changed"
     finally:
         event.remove(case.writer, "commit", pause_commit)
-    second = load_manifest(case.engine, case.criteria)
+    second = load_manifest(case.engine, case.criteria, case.reader)
     assert second.id == first.id and second.revision == 2 and second.requirements == (competing,)
     with sessions.migrator() as session:
         history = session.execute(text("""
@@ -563,6 +575,190 @@ def test_manifest_publication_is_atomic_and_audited(admission, registry, session
         (1, sessions.operator, entry.input_name), (2, sessions.operator, competing.input_name),
     ]
     assert all(row.published_by_oid and row.published_at for row in history)
+
+
+@pytest.mark.parametrize(("industry", "raw", "data_type", "expected"), [
+    ("engineering", "24 V", "decimal", "24"),
+    ("procurement", "Поставка по заявке", "text", "Поставка по заявке"),
+    ("hr", "да", "boolean", True),
+])
+def test_industry_profile_lifecycle_and_isolation(admission, registry, sessions, index_services,
+                                                 industry, raw, data_type, expected):
+    case = admission
+    organization = uuid4()
+    reader = replace(case.reader, organization_id=organization)
+    data = rag_eval.make_docx(f"Параметр: {raw}")
+    version = upload(registry, create_document(registry), "r1", data)
+    authorize_operator(sessions, case.criteria.project_id, version.document_id)
+    with sessions.migrator.begin() as session:
+        session.execute(text("INSERT INTO reference_project_organizations VALUES (:project, :org)"),
+                        {"project": case.criteria.project_id, "org": organization})
+    registry.approve(version.id, None, ACTOR)
+    case.replace(version.id, case.policy, allowed_subjects=(case.reader.subject,), expected_revision=None)
+    item = ProfileRequirement(requirement_id=uuid4(), input_name="Параметр", reference_name="Параметр",
+                              version_ids=(version.id,), specification=Rule(
+                                  data_type=data_type, operation="exact", expected=expected,
+                                  unit="V" if data_type == "decimal" else None,
+                              ))
+    profile = ProfileDraft(profile=ProfileInfo(organization_id=organization, industry=industry, name="Profile"),
+                           requirements=(item,))
+    change = partial(change_profile, case.writer, case.criteria, organization, schema=sessions.schema)
+    with pytest.raises(DocumentError) as forbidden:
+        change_profile(case.writer, case.criteria, uuid4(), "draft", draft=profile, expected_revision=None,
+                       schema=sessions.schema)
+    assert forbidden.value.status_code == 403
+    with pytest.raises(DocumentError) as foreign:
+        change_profile(case.writer, replace(case.criteria, project_id=uuid4()), organization, "draft",
+                       draft=profile, expected_revision=None, schema=sessions.schema)
+    assert foreign.value.status_code == 403
+    with pytest.raises(DBAPIError) as malformed, case.writer.begin() as conn:
+        payload = profile.model_dump(mode="json")
+        payload["requirements"][0]["specification"]["operation"] = "run_sql"
+        conn.execute(text(f"""
+            SELECT {sessions.schema}.reference_change_profile('draft', :project, :org, 'contract',
+                'controller', NULL, NULL, CAST(:payload AS jsonb))
+        """), {"project": case.criteria.project_id, "org": organization, "payload": json.dumps(payload)})
+    assert malformed.value.orig.sqlstate == "22023"
+    draft = change("draft", draft=profile, expected_revision=None)
+    if industry == "engineering":
+        gate = Barrier(2)
+
+        def update_draft():
+            gate.wait(timeout=10)
+            return change("draft", draft=profile, expected_revision=None, draft_id=UUID(draft["draft_id"]))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            updates = [pool.submit(update_draft) for _ in range(2)]
+            accepted = []
+            rejected = []
+            for attempt in updates:
+                try:
+                    accepted.append(attempt.result(timeout=10))
+                except DocumentError as exc:
+                    rejected.append(exc.status_code)
+        assert len(accepted) == 1 and rejected == [409]
+        draft, = accepted
+    assert load_manifest(case.engine, case.criteria, reader) is None
+    with pytest.raises(DocumentError) as legacy:
+        publish_manifest(case.writer, case.criteria,
+                         (Requirement(item.requirement_id, item.input_name, item.reference_name, "identifier",
+                                      frozenset(item.version_ids)),), expected_revision=None, schema=sessions.schema)
+    assert legacy.value.status_code == 403
+    with pytest.raises(DocumentError) as stale:
+        change("publish", expected_revision=None, draft_id=uuid4())
+    assert stale.value.status_code == 409
+    assert change("publish", expected_revision=None, draft_id=UUID(draft["draft_id"]))["revision"] == 1
+    first = load_manifest(case.engine, case.criteria, reader)
+    assert first.id == UUID(draft["profile_id"]) and first.profile == profile.profile
+    assert first.requirements[0].specification == item.specification
+    reconcile_project(case.engine, registry.storage, registry.settings, index_services.qdrant,
+                      case.criteria.project_id, index_services.embedder)
+    extracted = ExtractionResult(document_sha256=sha256(data), parser="ooxml", provider="test",
+                                 extractor_version="test", prompt_version="b1-technical-v3", status="completed")
+    options = dict(primary=case.engine, storage=registry.storage, settings=registry.settings, criteria=case.criteria,
+                   qdrant=index_services.qdrant, embedder=index_services.embedder)
+    denied = comparison.compare_document(data, extracted, (), identity=replace(reader, organization_id=uuid4()), **options)
+    assert denied.manifest is None and denied.status == "unknown"
+    report = comparison.compare_document(data, extracted, (), identity=reader, **options)
+    assert report.status == "match" and report.manifest.revision == 1
+    different = {"engineering": "25", "procurement": "Поставка по графику", "hr": False}[industry]
+    divergent = item.model_copy(update={"specification": item.specification.model_copy(update={"expected": different})})
+    second_profile = profile.model_copy(update={
+        "profile": profile.profile.model_copy(update={"name": "Second"}),
+        "requirements": (divergent,),
+    })
+    saved = change("draft", draft=second_profile, expected_revision=1)
+    assert load_manifest(case.engine, case.criteria, reader) == first
+    assert change("publish", expected_revision=1, draft_id=UUID(saved["draft_id"]))["revision"] == 2
+    assert comparison.compare_document(data, extracted, (), identity=reader, **options).status == "unknown"
+    with pytest.raises(DocumentError) as old:
+        comparison.revalidate_comparison(case.engine, reader, report)
+    assert old.value.status_code == 409
+    change("archive", expected_revision=2)
+    assert load_manifest(case.engine, case.criteria, reader) is None
+    assert comparison.compare_document(data, extracted, (), identity=reader, **options).status == "unknown"
+    with sessions.migrator() as session:
+        historical = session.execute(text("""
+            SELECT revision, profile->>'name' AS name FROM reference_comparison_revisions
+            WHERE manifest_id = :id ORDER BY revision
+        """), {"id": first.id}).all()
+    assert historical == [(1, "Profile"), (2, "Second")]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM reference_profile_events",
+    "SELECT profile, specification FROM reference_comparison_requirements",
+    "INSERT INTO reference_project_organizations VALUES (NULL, NULL)",
+    "UPDATE reference_comparison_items SET specification = NULL",
+    "SELECT reference_change_profile(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+])
+def test_runtime_cannot_manage_profiles(sessions, sql):
+    with pytest.raises(DBAPIError) as rejected, sessions.engine.begin() as conn:
+        conn.execute(text(sql))
+    assert rejected.value.orig.sqlstate == "42501"
+
+
+def test_real_c1_runtime_reads_only_admitted_profile(admission, registry, sessions):
+    dsn = os.getenv("C1_RUNTIME_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set C1_RUNTIME_TEST_DATABASE_URL for a real c1_runtime login on the isolated test server.")
+    runtime = postgres_url(dsn, role="c1_runtime")
+    admin = postgres_url(os.environ["C1_TEST_DATABASE_URL"])
+    assert (runtime.host, runtime.port, runtime.database) == (admin.host, admin.port, admin.database)
+    assert runtime.database.endswith("_test")
+    case = admission
+    organization = uuid4()
+    reader = replace(case.reader, organization_id=organization)
+    other_reader = replace(reader, subject="profile-other-project-member")
+    other_document = upload(registry, create_document(registry), "r1", rag_eval.make_docx("Ток: 2 A"))
+    authorize_operator(sessions, case.criteria.project_id, other_document.document_id)
+    registry.approve(other_document.id, None, ACTOR)
+    case.replace(other_document.id, case.policy, allowed_subjects=(other_reader.subject,), expected_revision=None)
+    registry.approve(case.item.id, None, ACTOR)
+    case.replace(case.item.id, case.policy, allowed_subjects=(reader.subject,), expected_revision=None)
+    with sessions.migrator.begin() as session:
+        session.execute(text("INSERT INTO reference_project_organizations (project_id, organization_id) VALUES (:p, :o)"),
+                        {"p": case.criteria.project_id, "o": organization})
+        session.execute(text(f"GRANT USAGE ON SCHEMA {sessions.schema} TO c1_runtime"))
+        # No grant-runtime call for this login. The new function grant comes from migration 0007.
+    item = ProfileRequirement(requirement_id=uuid4(), input_name="Ток", reference_name="Ток",
+                              version_ids=(case.item.id,),
+                              specification=Rule(data_type="decimal", operation="exact", expected="2", unit="A"))
+    draft = ProfileDraft(profile=ProfileInfo(organization_id=organization, industry="engineering", name="Runtime read"),
+                         requirements=(item,))
+    change = partial(change_profile, case.writer, case.criteria, organization, schema=sessions.schema)
+    engine = create_engine(runtime, connect_args={"options": f"-csearch_path={sessions.schema}"}, hide_parameters=True)
+    try:
+        with engine.connect() as conn:
+            assert tuple(conn.execute(text("SELECT current_user, session_user")).one()) == ("c1_runtime", "c1_runtime")
+        for relation in ("reference_comparison_requirements", "reference_profile_events", "reference_comparison_items"):
+            with pytest.raises(DBAPIError) as direct, engine.begin() as conn:
+                conn.execute(text(f"SELECT * FROM {relation}"))
+            assert direct.value.orig.sqlstate == "42501"
+        pending = change("draft", draft=draft, expected_revision=None)
+        assert load_manifest(engine, case.criteria, reader) is None
+        change("publish", expected_revision=None, draft_id=UUID(pending["draft_id"]))
+        loaded = load_manifest(engine, case.criteria, reader)
+        assert loaded.profile == draft.profile and loaded.requirements[0].specification == item.specification
+        assert loaded.requirements[0].version_ids == frozenset({case.item.id})
+        for denied in (other_reader, replace(reader, organization_id=uuid4()), replace(reader, organization_id=None)):
+            assert load_manifest(engine, case.criteria, denied) is None
+        for unavailable in (replace(case.criteria, project_id=uuid4()), replace(case.criteria, scope="wrong"),
+                            replace(case.criteria, revision="wrong")):
+            assert load_manifest(engine, unavailable, reader) is None
+        case.replace(case.item.id, case.policy, allowed_subjects=(other_reader.subject,), expected_revision=1)
+        assert load_manifest(engine, case.criteria, reader) is None
+        case.replace(case.item.id, replace(case.policy, published=False), allowed_subjects=(reader.subject,),
+                     expected_revision=2)
+        assert load_manifest(engine, case.criteria, reader) is None
+        case.replace(case.item.id, case.policy, allowed_subjects=(reader.subject,), expected_revision=3)
+        assert load_manifest(engine, case.criteria, reader) == loaded
+        registry.archive(case.item.id, ACTOR)
+        assert load_manifest(engine, case.criteria, reader) is None
+        change("archive", expected_revision=1)
+        assert load_manifest(engine, case.criteria, reader) is None
+    finally:
+        engine.dispose()
 
 
 def test_manifest_rejects_ineligible_versions_and_unassigned_operator(admission, registry, sessions):
@@ -586,7 +782,10 @@ def test_manifest_rejects_ineligible_versions_and_unassigned_operator(admission,
     with pytest.raises(DocumentError) as revoked:
         publish((entry,), expected_revision=1)
     assert revoked.value.code == "comparison_manifest_ineligible_version"
-    assert load_manifest(case.engine, case.criteria).revision == 1
+    assert load_manifest(case.engine, case.criteria, case.reader) is None
+    with sessions.migrator() as session:
+        assert session.scalar(text("SELECT active_revision FROM reference_comparison_manifests WHERE project_id = :id"),
+                              {"id": case.criteria.project_id}) == 1
     registry.archive(case.item.id, ACTOR)
     with pytest.raises(DocumentError) as archived:
         publish((entry,), expected_revision=1)
