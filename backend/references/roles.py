@@ -6,8 +6,8 @@ import os
 from sqlalchemy import inspect, text
 
 from backend.references.database import (
-    IDENTITY_OVERRIDES, MANIFEST_TABLES, MANIFEST_VIEW, MANIFEST_WRITE_FUNCTION, MIGRATOR_ROLE,
-    POLICY_WRITE_FUNCTION, RETRIEVAL_TABLES, RUNTIME_ROLE, TABLES,
+    IDENTITY_OVERRIDES, MANIFEST_READ_FUNCTION, MANIFEST_TABLES, MANIFEST_VIEW, MANIFEST_WRITE_FUNCTION, MIGRATOR_ROLE,
+    POLICY_WRITE_FUNCTION, PROFILE_TABLES, PROFILE_WRITE_FUNCTION, RETRIEVAL_TABLES, RUNTIME_ROLE, TABLES,
     create_registry_engine, postgres_url, verify_migrator,
 )
 
@@ -58,8 +58,18 @@ def grant_runtime(conn, *, role: str = RUNTIME_ROLE, schema: str = "public") -> 
             columns = ", ".join(quote(conn, c["name"]) for c in inspect(conn).get_columns(table, schema=schema))
             conn.exec_driver_sql(f"REVOKE ALL ON TABLE {relation} FROM PUBLIC, {target}")
             conn.exec_driver_sql(f"REVOKE ALL ({columns}) ON TABLE {relation} FROM PUBLIC, {target}")
-        conn.exec_driver_sql(f"GRANT SELECT ON {view} TO {target}")
+        read_function = f"{namespace}.{MANIFEST_READ_FUNCTION}"
+        if conn.scalar(text("SELECT to_regprocedure(:name)"), {"name": read_function}) is not None:
+            conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {read_function} FROM PUBLIC, {target}")
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {read_function} TO {target}")
         conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {namespace}.{MANIFEST_WRITE_FUNCTION} FROM PUBLIC, {target}")
+    profile_write = f"{namespace}.{PROFILE_WRITE_FUNCTION}"
+    if conn.scalar(text("SELECT to_regprocedure(:name)"), {"name": profile_write}) is not None:
+        for table in PROFILE_TABLES:
+            columns = ", ".join(quote(conn, c["name"]) for c in inspect(conn).get_columns(table, schema=schema))
+            conn.exec_driver_sql(f"REVOKE ALL ON TABLE {namespace}.{table} FROM PUBLIC, {target}")
+            conn.exec_driver_sql(f"REVOKE ALL ({columns}) ON TABLE {namespace}.{table} FROM PUBLIC, {target}")
+        conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {profile_write} FROM PUBLIC, {target}")
 
 
 def provision_login(conn, role: str, password: str) -> None:

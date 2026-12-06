@@ -22,6 +22,7 @@ class Identity:
     subject: str
     may_manage_references: bool = False
     may_read_references: bool = False
+    organization_id: UUID | None = None
 
 
 def trusted_subject(identity: Identity | None, *, write: bool = True) -> str:
