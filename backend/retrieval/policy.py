@@ -105,12 +105,14 @@ def list_indexable_versions(primary: Connection, project_id: UUID) -> tuple[Elig
 
 def _read_eligible(
     primary: Engine | Connection, subject: str, criteria: RetrievalCriteria,
-    candidates: Collection[VersionRevision] | None, *, version_ids: Collection[UUID] | None = None,
+    candidates: Collection[VersionRevision] | None, *, organization_id: UUID | None,
+    version_ids: Collection[UUID] | None = None,
 ) -> tuple[EligibleVersion, ...]:
     policy = _policy.c
     query = _published_versions(criteria.project_id).where(
         policy.authority == criteria.authority,
         policy.scope == criteria.scope,
+        func.reference_project_matches_organization(criteria.project_id, organization_id),
         select(1).where(_acl.c.version_id == policy.version_id, _acl.c.subject == subject).exists(),
     )
     if criteria.revision is not None:
@@ -139,7 +141,9 @@ def list_eligible_versions(
     """Resolve the versions this verified reader may search in the requested scope."""
     if version_ids is not None and len(version_ids) > _MAX_CANDIDATES:
         raise ValueError(f"At most {_MAX_CANDIDATES} version IDs may be resolved at once.")
-    return _read_eligible(primary, trusted_subject(identity, write=False), criteria, None, version_ids=version_ids)
+    subject = trusted_subject(identity, write=False)
+    return _read_eligible(primary, subject, criteria, None, organization_id=identity.organization_id,
+                          version_ids=version_ids)
 
 
 def has_project_grant(primary: Engine | Connection, identity: Identity | None, project_id: UUID) -> bool:
@@ -149,7 +153,8 @@ def has_project_grant(primary: Engine | Connection, identity: Identity | None, p
         _policy, _policy.c.version_id == _acl.c.version_id,
     ).join(DocumentVersion, DocumentVersion.id == _acl.c.version_id).join(
         _projects, _projects.c.document_id == DocumentVersion.document_id,
-    ).where(_acl.c.subject == subject, _policy.c.project_id == project_id, _projects.c.project_id == project_id)
+    ).where(_acl.c.subject == subject, _policy.c.project_id == project_id, _projects.c.project_id == project_id,
+            func.reference_project_matches_organization(project_id, identity.organization_id))
     with _read_connection(primary) as conn:
         return bool(conn.scalar(select(query.exists())))
 
@@ -163,7 +168,7 @@ def check_eligible_versions(
         return ()
     if len(candidates) > _MAX_CANDIDATES:
         raise ValueError(f"At most {_MAX_CANDIDATES} version/revision pairs may be checked at once.")
-    return _read_eligible(primary, subject, criteria, candidates)
+    return _read_eligible(primary, subject, criteria, candidates, organization_id=identity.organization_id)
 
 
 def replace_policy(

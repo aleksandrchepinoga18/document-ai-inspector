@@ -123,6 +123,10 @@ def test_all_reference_routes_fail_closed_before_data_access(monkeypatch, tmp_pa
         monkeypatch.setitem(app.dependency_overrides, verified_identity, lambda: Identity("writer", may_manage_references=True))
         assert client.get(version + "/original").status_code == 403
         app.state.reference_registry = SimpleNamespace(download=lambda _: valid_docx)
+        tenant = Identity("tenant", may_read_references=True, may_manage_references=True, organization_id=uuid4())
+        monkeypatch.setitem(app.dependency_overrides, verified_identity, lambda: tenant)
+        assert client.get(version + "/original").status_code == 403
+        assert client.put(doc, json={"title": "Changed", "document_type": "Specification"}).status_code == 403
         monkeypatch.setitem(app.dependency_overrides, verified_identity, lambda: Identity("reader", may_read_references=True))
         assert client.get(version + "/original").content == valid_docx
 
@@ -134,7 +138,8 @@ def test_reference_dsn_is_excluded_from_all_document_subprocesses(monkeypatch, t
     from backend.pipeline.checker import check_document
 
     for name in ("REFERENCE_DATABASE_URL", "reference_migration_database_url",
-                 "REFERENCE_BOOTSTRAP_DATABASE_URL", "REFERENCE_DB_PASSWORD", "C1_TEST_DATABASE_URL"):
+                 "REFERENCE_BOOTSTRAP_DATABASE_URL", "REFERENCE_DB_PASSWORD", "C1_TEST_DATABASE_URL",
+                 "C1_RUNTIME_TEST_DATABASE_URL"):
         monkeypatch.setenv(name, "fixture-secret")
     monkeypatch.setenv("C1_FIXTURE_KEEP", "ordinary")
     children = []
@@ -158,6 +163,7 @@ def test_reference_dsn_is_excluded_from_all_document_subprocesses(monkeypatch, t
     for _, env, stdin in children:
         assert env["C1_FIXTURE_KEEP"] == "ordinary"
         assert not any(key.upper().startswith(("REFERENCE_", "C1_TEST_DATABASE_URL")) for key in env)
+        assert "C1_RUNTIME_TEST_DATABASE_URL" not in env
         assert "fixture-secret" not in stdin
     assert children[1][1]["OLLAMA_API_KEY"] == llm_settings.ollama_api_key.get_secret_value()
 
@@ -186,3 +192,5 @@ def test_offline_alembic_renders_postgres_guards_without_credentials(monkeypatch
     assert "CREATE TRIGGER reference_version_guard" in sql
     assert "reference_schema_revision" in sql and "fixture-secret" not in sql
     assert "SECURITY DEFINER SET search_path TO pg_catalog" in sql
+    assert "0008_project_organization_acl" in sql
+    assert "reference_project_matches_organization(uuid,uuid) FROM PUBLIC" in sql

@@ -1,0 +1,73 @@
+name: inspector-c324-security
+
+services:
+  security-postgres:
+    image: postgres:16-bookworm
+    entrypoint: ["/bin/bash", "/opt/postgres-security/entrypoint.sh"]
+    command:
+      - postgres
+      - -c
+      - "listen_addresses=*"
+      - -c
+      - "ssl=on"
+      - -c
+      - "ssl_min_protocol_version=TLSv1.2"
+      - -c
+      - "ssl_max_protocol_version=TLSv1.3"
+      - -c
+      - "ssl_cert_file=/run/c324/server.crt"
+      - -c
+      - "ssl_key_file=/run/c324/server.key"
+      - -c
+      - "hba_file=/opt/postgres-security/pg_hba.conf"
+      - -c
+      - "password_encryption=scram-sha-256"
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_DB: inspector_refs_test
+      POSTGRES_USER: c324_admin
+      POSTGRES_PASSWORD_FILE: /run/c324/admin.password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=trust --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:55432:5432"
+    networks:
+      - security
+    tmpfs:
+      - /run/c324:mode=0755
+    volumes:
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql/data
+        volume:
+          nocopy: true
+      - type: bind
+        source: ./.secrets/postgres-security/server
+        target: /run/c324-input
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infrastructure/postgres-security
+        target: /opt/postgres-security
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infrastructure/postgres-security/init-runtime.sh
+        target: /docker-entrypoint-initdb.d/10-init-runtime.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "c324_admin", "-d", "inspector_refs_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+networks:
+  security:
+
+volumes:
+  pgdata:
