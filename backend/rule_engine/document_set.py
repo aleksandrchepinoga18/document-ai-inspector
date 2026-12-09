@@ -8,7 +8,7 @@ from uuid import UUID
 from docx.oxml.ns import qn
 from pydantic import Field, model_validator
 
-from backend.comparison.matching import matching_claims
+from backend.comparison.matching import label_key, matching_claims
 from backend.comparison.normalization import Value
 from backend.comparison.profiles import Rule
 from backend.core.config import Settings
@@ -26,6 +26,7 @@ from backend.rule_engine.validators import fact_text
 
 MAX_DOCUMENTS = 16
 MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
+MAX_FIELDS_PER_DOCUMENT = 32
 MAX_ROWS = 128
 MAX_CELLS = 512
 Alias = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$", max_length=24)]
@@ -77,7 +78,7 @@ class DocumentSlot(Contract):
     purpose: Literal["subject", "reference"]
     expected: DocumentPin
     document: DocumentInput | None = None
-    fields: Annotated[tuple[FieldSelection, ...], Field(max_length=32)] = ()
+    fields: Annotated[tuple[FieldSelection, ...], Field(max_length=MAX_FIELDS_PER_DOCUMENT)] = ()
     tables: Annotated[tuple[TableSelection, ...], Field(max_length=8)] = ()
 
     @model_validator(mode="after")
@@ -121,6 +122,13 @@ class PresentDocument(Contract):
 
 class ObservedScalar(Fact):
     pin: DocumentPin
+    normalized: Value
+    citations: tuple[SourceText, ...]
+
+
+class ObservedConstraint(Contract):
+    pin: DocumentPin
+    raw_value: str
     normalized: Value
     citations: tuple[SourceText, ...]
 
@@ -220,9 +228,8 @@ def _table(parsed, by_table, citable, selection, pin, budget) -> ObservedTable |
                          headers={name: _literal(header) for name, (_, header) in requested.items()}, rows=tuple(result))
 
 
-def _evaluate_set(program: CompiledProgram, document_set: DocumentSet, settings: Settings,
-                  admitted: frozenset[DocumentPin], mandatory_references: frozenset[UUID] = frozenset(),
-                  ) -> DocumentEvaluation:
+def _prepare_set(document_set: DocumentSet, settings: Settings, admitted: frozenset[DocumentPin],
+                 *, catalog: bool = False):
     facts, unavailable = {}, {}
     documents = Counter(slot.expected.document_id for slot in document_set.slots)
     versions = Counter(slot.expected.version_id for slot in document_set.slots)
@@ -242,22 +249,39 @@ def _evaluate_set(program: CompiledProgram, document_set: DocumentSet, settings:
             try:
                 validate_docx(slot.document.original, settings)
                 parsed = parse_document(slot.document.original)
-                sources, _ = original_sources(parsed)
+                sources, notes = original_sources(parsed)
             except DocumentError:
                 unavailable[key] = "invalid_original"
                 continue
             facts[key] = PresentDocument(pin=pin, role=slot.role, document_type=slot.document_type, purpose=slot.purpose)
             source_map = {source.id: source for source in sources}
+            empty_labels = set()
+            if catalog:
+                # An explicit empty declaration can make a field ambiguous across subjects.
+                empty_labels = {
+                    label_key(line[:-1])
+                    for source in sources if source.kind in {"paragraph", "heading"} and source.text
+                    for line in map(str.strip, source.text.splitlines()) if line.endswith((":", "="))
+                }
             for field in slot.fields:
                 path = f"{slot.alias}.{field.name}"
                 claims, blocked = matching_claims(source_map, field.label)
+                blocked |= label_key(field.label) in empty_labels
                 fact = None
                 if not blocked and len(claims) == 1:
                     claim = claims[0]
                     citations = (claim.citation, claim.label) if claim.label else (claim.citation,)
-                    fact = _scalar(claim.raw_value, field.data_type, pin, citations)
+                    if catalog and slot.purpose == "reference":
+                        with localcontext(Context(prec=60)):
+                            normalized = _NORMALIZERS[field.data_type].parse(claim.raw_value)
+                        if normalized is not None and len(claim.raw_value) <= 250:
+                            fact = ObservedConstraint(pin=pin, raw_value=claim.raw_value,
+                                                      normalized=normalized, citations=citations)
+                    else:
+                        fact = _scalar(claim.raw_value, field.data_type, pin, citations)
                 if fact is None:
-                    unavailable[path] = "missing_or_unverified_field"
+                    unavailable[path] = ("field_absent" if catalog and not (blocked or claims or notes)
+                                         else "missing_or_unverified_field")
                 else:
                     facts[path] = fact
             by_table = defaultdict(lambda: defaultdict(list))
@@ -274,6 +298,13 @@ def _evaluate_set(program: CompiledProgram, document_set: DocumentSet, settings:
                     unavailable[path] = "unsupported_or_missing_table"
                 else:
                     facts[path] = observed
+    return facts, unavailable
+
+
+def _evaluate_set(program: CompiledProgram, document_set: DocumentSet, settings: Settings,
+                  admitted: frozenset[DocumentPin], mandatory_references: frozenset[UUID] = frozenset(),
+                  ) -> DocumentEvaluation:
+    facts, unavailable = _prepare_set(document_set, settings, admitted)
     inputs = {rule.definition.id: rule.definition.inputs for rule in program._rules}
     used = {key for rule_inputs in inputs.values() for key in rule_inputs}
     expected = {slot.alias: slot.expected for slot in document_set.slots

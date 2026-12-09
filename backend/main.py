@@ -33,6 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if dsn:
         from backend.api.references import router as reference_router
         from backend.api.retrieval import router as retrieval_router
+        from backend.api.validation import router as validation_router
+        from backend.comparison.validation import ValidationService
         from backend.references.database import RUNTIME_ROLE, create_registry_engine, registry_sessions, verify_runtime_role
         from backend.references.service import ReferenceRegistry
         from backend.references.storage import LocalOriginalStorage
@@ -42,8 +44,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.reference_registry = ReferenceRegistry(
             registry_sessions(engine), LocalOriginalStorage(settings.reference_storage_dir), settings,
         )
+        application.state.validation_service = ValidationService(
+            engine, application.state.reference_registry.storage, settings,
+        )
         application.include_router(reference_router)
         application.include_router(retrieval_router)
+        application.include_router(validation_router)
 
     @application.exception_handler(DocumentError)
     async def document_error(request: Request, exc: DocumentError):
