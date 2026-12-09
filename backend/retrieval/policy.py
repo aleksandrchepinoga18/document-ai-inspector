@@ -105,7 +105,7 @@ def list_indexable_versions(primary: Connection, project_id: UUID) -> tuple[Elig
 
 def _read_eligible(
     primary: Engine | Connection, subject: str, criteria: RetrievalCriteria,
-    candidates: Collection[VersionRevision] | None,
+    candidates: Collection[VersionRevision] | None, *, version_ids: Collection[UUID] | None = None,
 ) -> tuple[EligibleVersion, ...]:
     policy = _policy.c
     query = _published_versions(criteria.project_id).where(
@@ -119,6 +119,8 @@ def _read_eligible(
         query = query.where(tuple_(policy.version_id, policy.policy_revision).in_(
             [(candidate.version_id, candidate.policy_revision) for candidate in candidates],
         ))
+    if version_ids is not None:
+        query = query.where(policy.version_id.in_(version_ids))
 
     with _read_connection(primary) as conn:
         return tuple(EligibleVersion(**row) for row in conn.execute(query).mappings())
@@ -132,9 +134,12 @@ def _read_connection(primary: Engine | Connection):
 
 def list_eligible_versions(
     primary: Engine | Connection, identity: Identity | None, criteria: RetrievalCriteria,
+    *, version_ids: Collection[UUID] | None = None,
 ) -> tuple[EligibleVersion, ...]:
     """Resolve the versions this verified reader may search in the requested scope."""
-    return _read_eligible(primary, trusted_subject(identity, write=False), criteria, None)
+    if version_ids is not None and len(version_ids) > _MAX_CANDIDATES:
+        raise ValueError(f"At most {_MAX_CANDIDATES} version IDs may be resolved at once.")
+    return _read_eligible(primary, trusted_subject(identity, write=False), criteria, None, version_ids=version_ids)
 
 
 def has_project_grant(primary: Engine | Connection, identity: Identity | None, project_id: UUID) -> bool:
