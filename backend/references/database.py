@@ -15,6 +15,7 @@ POLICY_WRITE_FUNCTION = (
 )
 MANIFEST_WRITE_FUNCTION = "reference_publish_manifest(uuid, text, text, bigint, jsonb)"
 MANIFEST_READ_FUNCTION = "reference_read_comparison_manifest(uuid, text, text, text, text, uuid)"
+PROJECT_ORGANIZATION_FUNCTION = "reference_project_matches_organization(uuid, uuid)"
 PROFILE_WRITE_FUNCTION = "reference_change_profile(text, uuid, uuid, text, text, bigint, uuid, jsonb)"
 PROFILE_TABLES = ("reference_project_organizations", "reference_profile_events")
 MANIFEST_VIEW = "reference_comparison_requirements"
@@ -69,6 +70,7 @@ def verify_runtime_role(engine) -> None:
                     AND NOT coalesce(has_function_privilege(to_regprocedure(:manifest_write_function), 'EXECUTE'), false)
                     AND NOT coalesce(has_function_privilege(to_regprocedure(:profile_write_function), 'EXECUTE'), false)
                     AND coalesce(has_function_privilege(to_regprocedure(:manifest_read_function), 'EXECUTE'), false)
+                    AND coalesce(has_function_privilege(to_regprocedure(:project_organization_function), 'EXECUTE'), false)
                     AND NOT EXISTS (
                         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                         WHERE n.nspname = 'public' AND CAST(c.relname AS text) = ANY(:manifest_relations)
@@ -100,7 +102,8 @@ def verify_runtime_role(engine) -> None:
                    "table_count": len(TABLES), "policy_write_function": f"public.{POLICY_WRITE_FUNCTION}",
                    "manifest_write_function": f"public.{MANIFEST_WRITE_FUNCTION}",
                    "manifest_read_function": f"public.{MANIFEST_READ_FUNCTION}",
-                   "manifest_relations": [*MANIFEST_TABLES, *PROFILE_TABLES, MANIFEST_VIEW],
+                   "project_organization_function": f"public.{PROJECT_ORGANIZATION_FUNCTION}",
+                   "manifest_relations": [*MANIFEST_TABLES, *PROFILE_TABLES, MANIFEST_VIEW, "reference_policy_operators"],
                    "profile_write_function": f"public.{PROFILE_WRITE_FUNCTION}",
                    "no_insert_tables": ["reference_lifecycle_events", "reference_schema_revision", *RETRIEVAL_TABLES]})
     except SQLAlchemyError:

@@ -20,12 +20,18 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text, update
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.schema import DropSchema
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+
+from postgres_fixture_support import (
+    FixtureSafetyError, bind_engine, check_migration_scope, cleanup_run, connection_options, parse_target,
+    provision_run, safe_diagnostic, verify_admin,
+)
 
 from backend.api.references import router, verified_identity
 from backend.api.retrieval import router as retrieval_router
+from backend.api.validation import router as validation_router
 from backend.comparison import service as comparison
+from backend.comparison import validation
 from backend.comparison.admin import publish_manifest
 from backend.comparison.catalog import Requirement, load_manifest
 from backend.comparison.profile_admin import change_profile
@@ -39,7 +45,8 @@ from backend.extraction.service import run_extraction, source_ref
 from backend.extraction.sources import load_sources
 from backend.main import create_app
 from backend.references.database import (
-    MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION, PROFILE_WRITE_FUNCTION, postgres_url, registry_sessions,
+    MANIFEST_READ_FUNCTION, MANIFEST_TABLES, MANIFEST_VIEW, MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION,
+    PROFILE_TABLES, PROFILE_WRITE_FUNCTION, PROJECT_ORGANIZATION_FUNCTION, registry_sessions,
 )
 from backend.references.models import DocumentVersion, Extraction, ParameterEvidence, ReferenceDocument
 from backend.references.roles import grant_runtime
@@ -69,36 +76,41 @@ ALEMBIC = Path(__file__).resolve().parents[2] / "backend/references/alembic.ini"
 def sessions():
     dsn = os.getenv("C1_TEST_DATABASE_URL")
     if not dsn:
-        pytest.skip("Set C1_TEST_DATABASE_URL to an isolated PostgreSQL database ending in _test")
-    url = postgres_url(dsn)
-    if not url.database.endswith("_test"):
-        pytest.fail("C1_TEST_DATABASE_URL must name a dedicated database ending in _test")
+        pytest.skip("Set C1_TEST_DATABASE_URL for the approved PostgreSQL test instance.")
+    try:
+        target = parse_target(dsn, os.getenv("C1_RUNTIME_TEST_DATABASE_URL"), os.getenv("C1_TEST_SYSTEM_IDENTIFIER"))
+    except FixtureSafetyError as exc:
+        pytest.fail(safe_diagnostic(exc), pytrace=False)
     schema = f"test_c1_{uuid4().hex}"
     migrator, runtime, operator = f"{schema}_m", f"{schema}_r", f"{schema}_o"
     password = token_hex(24)
-    base = create_engine(url, hide_parameters=True)
-    with base.begin() as conn:
-        for role in (migrator, runtime):
-            conn.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE")
-        conn.exec_driver_sql(f"CREATE ROLE {operator} LOGIN NOINHERIT PASSWORD '{password}'")
-        conn.exec_driver_sql(f"CREATE SCHEMA {schema} AUTHORIZATION {migrator}")
-    migration_engine = create_engine(url, connect_args={"options": f"-csearch_path={schema} -crole={migrator}"},
-                                     hide_parameters=True)
-    runtime_engine = create_engine(url, connect_args={"options": f"-csearch_path={schema} -crole={runtime}"},
-                                   hide_parameters=True)
-    writer = create_engine(url.set(username=operator, password=password), hide_parameters=True)
+    base = create_engine(target.admin, connect_args=connection_options(), hide_parameters=True)
+    probe = create_engine(target.runtime, connect_args=connection_options(), hide_parameters=True)
+    engines = [probe]
+    run = None
+
+    def scoped_engine(url, actor):
+        engine = create_engine(url, connect_args=connection_options(schema), hide_parameters=True,
+                               pool_pre_ping=True)
+        engines.append(engine)
+        bind_engine(engine, base, target, stamp, actor, url.username, run)
+        return engine
 
     def migrate(*, exercise_profile_acl_upgrade=False):
         config = Config(str(ALEMBIC))
         with migration_engine.begin() as conn:
             config.attributes["connection"] = conn
+            config.attributes["version_table_schema"] = schema
+            check_migration_scope(conn, schema, migrator)
             if exercise_profile_acl_upgrade:
                 command.upgrade(config, "0006_industry_profiles")
+                check_migration_scope(conn, schema, migrator, require_table=True)
                 view = f"{schema}.reference_comparison_requirements"
                 assert conn.scalar(text("SELECT has_table_privilege('c1_runtime', :view, 'SELECT')"), {"view": view}) is False
                 conn.exec_driver_sql(f"GRANT SELECT ON {view} TO c1_runtime")
                 conn.exec_driver_sql(f"GRANT SELECT (profile) ON {view} TO c1_runtime")
             command.upgrade(config, "head")
+            check_migration_scope(conn, schema, migrator, require_table=True)
             grant_runtime(conn, role=runtime, schema=schema)
             conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA {schema} TO {operator}")
             conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{POLICY_WRITE_FUNCTION} TO {operator}")
@@ -106,19 +118,33 @@ def sessions():
             conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {schema}.{PROFILE_WRITE_FUNCTION} TO {operator}")
 
     try:
-        migrate(exercise_profile_acl_upgrade=bool(os.getenv("C1_RUNTIME_TEST_DATABASE_URL")))
+        try:
+            with base.begin() as conn, probe.connect() as peer:
+                stamp, pending = provision_run(conn, peer, target, schema, (migrator, runtime, operator), password)
+            run = pending
+            migration_engine = scoped_engine(target.admin, migrator)
+            runtime_engine = scoped_engine(target.admin, runtime)
+            writer = scoped_engine(target.admin.set(username=operator, password=password), operator)
+            live = scoped_engine(target.runtime, "c1_runtime")
+            migrate(exercise_profile_acl_upgrade=True)
+        except (FixtureSafetyError, SQLAlchemyError) as exc:
+            pytest.fail(f"PostgreSQL fixture setup ({schema}): {safe_diagnostic(exc)}", pytrace=False)
         yield SimpleNamespace(factory=registry_sessions(runtime_engine), migrate=migrate, schema=schema,
                               engine=runtime_engine, migrator=registry_sessions(migration_engine),
-                              operator=operator, writer=writer)
+                              operator=operator, writer=writer, live=live)
     finally:
-        runtime_engine.dispose()
-        writer.dispose()
-        migration_engine.dispose()
-        with base.begin() as conn:
-            conn.execute(DropSchema(schema, cascade=True))
-            for role in (runtime, migrator, operator):
-                conn.exec_driver_sql(f"DROP ROLE {role}")
-        base.dispose()
+        try:
+            for engine in engines:
+                engine.dispose()
+            if run is not None:
+                with base.begin() as conn:
+                    verify_admin(conn, target, stamp)
+                    cleanup_run(conn, run)
+        except (FixtureSafetyError, SQLAlchemyError) as exc:
+            pytest.fail(f"PostgreSQL fixture cleanup ({schema}): {safe_diagnostic(exc)} "
+                        "Review the retained schema and roles on the approved test instance.", pytrace=False)
+        finally:
+            base.dispose()
 
 
 @pytest.fixture
@@ -657,8 +683,9 @@ def test_industry_profile_lifecycle_and_isolation(admission, registry, sessions,
                                  extractor_version="test", prompt_version="b1-technical-v3", status="completed")
     options = dict(primary=case.engine, storage=registry.storage, settings=registry.settings, criteria=case.criteria,
                    qdrant=index_services.qdrant, embedder=index_services.embedder)
-    denied = comparison.compare_document(data, extracted, (), identity=replace(reader, organization_id=uuid4()), **options)
-    assert denied.manifest is None and denied.status == "unknown"
+    with pytest.raises(DocumentError) as denied:
+        comparison.compare_document(data, extracted, (), identity=replace(reader, organization_id=uuid4()), **options)
+    assert denied.value.status_code == 403
     report = comparison.compare_document(data, extracted, (), identity=reader, **options)
     assert report.status == "match" and report.manifest.revision == 1
     different = {"engineering": "25", "procurement": "Поставка по графику", "hr": False}[industry]
@@ -699,13 +726,6 @@ def test_runtime_cannot_manage_profiles(sessions, sql):
 
 
 def test_real_c1_runtime_reads_only_admitted_profile(admission, registry, sessions):
-    dsn = os.getenv("C1_RUNTIME_TEST_DATABASE_URL")
-    if not dsn:
-        pytest.skip("Set C1_RUNTIME_TEST_DATABASE_URL for a real c1_runtime login on the isolated test server.")
-    runtime = postgres_url(dsn, role="c1_runtime")
-    admin = postgres_url(os.environ["C1_TEST_DATABASE_URL"])
-    assert (runtime.host, runtime.port, runtime.database) == (admin.host, admin.port, admin.database)
-    assert runtime.database.endswith("_test")
     case = admission
     organization = uuid4()
     reader = replace(case.reader, organization_id=organization)
@@ -727,7 +747,7 @@ def test_real_c1_runtime_reads_only_admitted_profile(admission, registry, sessio
     draft = ProfileDraft(profile=ProfileInfo(organization_id=organization, industry="engineering", name="Runtime read"),
                          requirements=(item,))
     change = partial(change_profile, case.writer, case.criteria, organization, schema=sessions.schema)
-    engine = create_engine(runtime, connect_args={"options": f"-csearch_path={sessions.schema}"}, hide_parameters=True)
+    engine = sessions.live
     try:
         with engine.connect() as conn:
             assert tuple(conn.execute(text("SELECT current_user, session_user")).one()) == ("c1_runtime", "c1_runtime")
@@ -759,6 +779,257 @@ def test_real_c1_runtime_reads_only_admitted_profile(admission, registry, sessio
         assert load_manifest(engine, case.criteria, reader) is None
     finally:
         engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def security_sessions(request):
+    if not os.getenv("C1_TEST_DATABASE_URL"):
+        pytest.fail("Set C1_TEST_DATABASE_URL for the approved PostgreSQL test instance.", pytrace=False)
+    sessions = request.getfixturevalue("sessions")
+    with sessions.migrator.begin() as session:
+        grant_runtime(session.connection(), schema=sessions.schema)
+    return SimpleNamespace(sessions=sessions, engine=sessions.live)
+
+
+@pytest.fixture
+def security_packet(security_sessions, tmp_path):
+    sessions, engine = security_sessions.sessions, security_sessions.engine
+    settings = Settings(_env_file=None, reference_database_url="")
+    storage = LocalOriginalStorage(tmp_path)
+    registry = ReferenceRegistry(registry_sessions(engine), storage, settings)
+    project, organization = uuid4(), uuid4()
+    reader = Identity(f"reader-{uuid4()}", may_read_references=True, organization_id=organization)
+    policy = PublicationPolicy(project, "contract", "security", datetime(2000, 1, 1, tzinfo=timezone.utc), published=True)
+    criteria = RetrievalCriteria(project, policy.authority, policy.scope)
+    with sessions.migrator.begin() as session:
+        session.execute(text("INSERT INTO reference_project_organizations VALUES (:project, :org)"),
+                        {"project": project, "org": organization})
+    set_policy = partial(replace_policy, sessions.writer, schema=sessions.schema)
+
+    def register(line):
+        version = upload(registry, create_document(registry), "r1", paragraphs(line))
+        authorize_operator(sessions, project, version.document_id)
+        registry.approve(version.id, None, ACTOR)
+        assert set_policy(version.id, policy, allowed_subjects=(reader.subject,), expected_revision=None) == 1
+        return version
+
+    reference = register("Expected voltage: at most 24 V")
+    supporting = register("Expected voltage: at most 24 V")
+    subject = register("Measured voltage: 24000 mV")
+    requirement = ProfileRequirement(
+        requirement_id=uuid4(), input_name="Measured voltage", reference_name="Expected voltage",
+        version_ids=(reference.id, supporting.id),
+        specification=Rule(data_type="decimal", operation="maximum", maximum="24", unit="V"),
+    )
+    profile = ProfileDraft(profile=ProfileInfo(organization_id=organization, industry="engineering", name="Security"),
+                           requirements=(requirement,))
+    change = partial(change_profile, sessions.writer, criteria, organization, schema=sessions.schema)
+    pending = change("draft", draft=profile, expected_revision=None)
+
+    def publish():
+        return change("publish", expected_revision=None, draft_id=UUID(pending["draft_id"]))
+
+    def republish():
+        draft = change("draft", draft=profile, expected_revision=1)
+        assert change("publish", expected_revision=1, draft_id=UUID(draft["draft_id"]))["revision"] == 2
+
+    def revoke():
+        assert set_policy(reference.id, policy, allowed_subjects=(), expected_revision=1) == 2
+
+    def select_document(version):
+        return {"document_id": str(version.document_id), "version_id": str(version.id)}
+
+    payload = {"organization_id": str(organization), "project_id": str(project), "profile_id": pending["profile_id"],
+               "authority": criteria.authority, "scope": criteria.scope, "documents": [select_document(subject)]}
+    app = create_app(settings)
+    app.state.reference_registry = registry
+    app.state.validation_service = validation.ValidationService(engine, storage, settings)
+    app.include_router(router)
+    app.include_router(validation_router)
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        yield SimpleNamespace(
+            client=client, app=app, reader=reader, payload=payload, engine=engine, storage=storage,
+            sessions=sessions, criteria=criteria, registry=registry, reference=reference, subject=subject,
+            register=register, publish=publish, republish=republish, revoke=revoke, select_document=select_document,
+            url="/v1/validation-runs", requirement=requirement,
+        )
+
+
+@pytest.mark.postgres_security
+def test_security_runtime_catalog_privileges(security_packet):
+    case = security_packet
+    for relation in (*MANIFEST_TABLES, MANIFEST_VIEW, *PROFILE_TABLES, "reference_policy_operators"):
+        with pytest.raises(DBAPIError) as rejected, case.engine.begin() as conn:
+            conn.execute(text(f"SELECT * FROM {relation} WHERE false"))
+        assert rejected.value.orig.sqlstate == "42501"
+    with case.engine.begin() as conn:
+        for signature in (POLICY_WRITE_FUNCTION, MANIFEST_WRITE_FUNCTION, PROFILE_WRITE_FUNCTION):
+            assert conn.scalar(text("SELECT has_function_privilege(:signature, 'EXECUTE')"),
+                               {"signature": signature}) is False
+        for signature in (MANIFEST_READ_FUNCTION, PROJECT_ORGANIZATION_FUNCTION):
+            assert conn.scalar(text("SELECT has_function_privilege(:signature, 'EXECUTE')"),
+                               {"signature": signature}) is True
+    with case.sessions.writer.begin() as conn:
+        for signature in (MANIFEST_READ_FUNCTION, PROJECT_ORGANIZATION_FUNCTION):
+            assert conn.scalar(text("SELECT has_function_privilege(:signature, 'EXECUTE')"),
+                               {"signature": f"{case.sessions.schema}.{signature}"}) is False
+    assert load_manifest(case.engine, case.criteria, case.reader) is None
+    case.publish()
+    assert load_manifest(case.engine, case.criteria, case.reader).requirements[0].id == case.requirement.requirement_id
+    for denied in (replace(case.reader, organization_id=uuid4()), replace(case.reader, organization_id=None)):
+        assert list_eligible_versions(case.engine, denied, case.criteria) == ()
+        assert load_manifest(case.engine, case.criteria, denied) is None
+    assert list_eligible_versions(case.engine, case.reader, replace(case.criteria, project_id=uuid4())) == ()
+    foreign_project, foreign_org = uuid4(), uuid4()
+    foreign = upload(case.registry, create_document(case.registry), "r1", paragraphs("Foreign document: A1"))
+    authorize_operator(case.sessions, foreign_project, foreign.document_id)
+    with case.sessions.migrator.begin() as session:
+        session.execute(text("INSERT INTO reference_project_organizations VALUES (:project, :org)"),
+                        {"project": foreign_project, "org": foreign_org})
+    case.registry.approve(foreign.id, None, ACTOR)
+    criteria = replace(case.criteria, project_id=foreign_project)
+    policy = PublicationPolicy(foreign_project, criteria.authority, criteria.scope,
+                               datetime(2000, 1, 1, tzinfo=timezone.utc), published=True)
+    replace_policy(case.sessions.writer, foreign.id, policy, allowed_subjects=(case.reader.subject,),
+                   expected_revision=None, schema=case.sessions.schema)
+    assert list_eligible_versions(case.engine, case.reader, criteria) == ()
+    admitted, = list_eligible_versions(case.engine, replace(case.reader, organization_id=foreign_org), criteria)
+    assert admitted.document_id == foreign.document_id
+
+
+@pytest.mark.postgres_security
+def test_security_validation_http_and_evidence(security_packet):
+    case = security_packet
+    assert case.client.post(case.url, json=case.payload).status_code == 401
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    assert case.client.post(case.url, json=case.payload).status_code == 404
+    assert case.client.get(f"/reference-documents/versions/{case.reference.id}/original").status_code == 403
+    assert case.publish()["revision"] == 1
+    for key, status in (("organization_id", 403), ("project_id", 403), ("profile_id", 404)):
+        denied = case.client.post(case.url, json={**case.payload, key: str(uuid4())})
+        assert denied.status_code == status and str(case.reference.id) not in denied.text
+        assert case.sessions.schema not in denied.text
+    case.app.dependency_overrides[verified_identity] = lambda: replace(case.reader, organization_id=uuid4())
+    assert case.client.post(case.url, json=case.payload).status_code == 403
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    pin = case.select_document(case.subject)
+    for substituted, status in (
+        ({**pin, "version_id": str(uuid4())}, 403),
+        ({**pin, "version_id": str(case.reference.id)}, 422),
+    ):
+        response = case.client.post(case.url, json={**case.payload, "documents": [substituted]})
+        assert response.status_code == status
+    assert case.client.post(case.url, json={**case.payload, "profile_revision": 2}).status_code == 409
+    successful = case.client.post(case.url, json=case.payload)
+    assert successful.status_code == 201
+    report = successful.json()
+    assert report["status"] == "match" and report["complete"]
+    result, = report["results"]
+    actual, = result["subject_evidence"]
+    assert actual["pin"]["source_hash"] == case.subject.sha256
+    assert actual["normalized"]["interval"]["low"] == "24"
+    assert actual["citations"][0]["text"] == "Measured voltage: 24000 mV"
+    assert actual["citations"][0]["anchor"]["source_id"]
+    assert len(result["reference_evidence"]) == 2
+    url = f"{case.url}/{report['run_id']}"
+    assert case.client.get(url).json() == report
+    repeated = case.client.post(case.url, json=case.payload).json()
+    assert repeated.pop("run_id") != report.pop("run_id")
+    assert repeated == report
+    for line, status in (("Measured voltage: 30 V", "mismatch"), ("Other field: —", "unknown")):
+        subject = case.register(line)
+        response = case.client.post(case.url, json={**case.payload, "documents": [case.select_document(subject)]})
+        assert response.status_code == 201 and response.json()["status"] == status
+    case.app.dependency_overrides[verified_identity] = lambda: replace(case.reader, subject="unrelated-reader")
+    assert case.client.get(url).status_code == 404
+    assert case.client.post(case.url, json=case.payload).status_code == 403
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    case.revoke()
+    assert case.client.get(url).status_code == 409
+    assert case.client.post(case.url, json=case.payload).status_code == 404
+
+
+@pytest.mark.postgres_security
+@pytest.mark.parametrize("stage", ["after_profile", "after_rules", "republish", "before_delivery"])
+def test_security_committed_policy_change_during_run(security_packet, monkeypatch, stage):
+    case = security_packet
+    case.publish()
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    target, name = (validation, "load_manifest") if stage == "after_profile" else (
+        (validation, "evaluate_program") if stage in {"after_rules", "republish"} else (validation.ValidationService, "_recheck")
+    )
+    original = getattr(target, name)
+    changed = False
+
+    def checkpoint(*args, **kwargs):
+        nonlocal changed
+        if stage == "before_delivery":
+            case.revoke()
+        result = original(*args, **kwargs)
+        if stage == "after_profile" and not changed:
+            candidate = upload(case.registry, SimpleNamespace(id=case.reference.document_id), "r2",
+                               paragraphs("Expected voltage: at most 25 V"))
+            case.registry.approve(candidate.id, case.reference.id, ACTOR)
+        elif stage == "after_rules":
+            case.revoke()
+        elif stage == "republish":
+            case.republish()
+        changed = True
+        return result
+
+    monkeypatch.setattr(target, name, checkpoint)
+    response = case.client.post(case.url, json=case.payload)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "comparison_reference_snapshot_changed"
+
+
+@pytest.mark.postgres_security
+def test_security_original_corruption_invalidates_saved_report(security_packet):
+    case = security_packet
+    case.publish()
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    first = case.client.post(case.url, json=case.payload)
+    assert first.status_code == 201 and first.json()["status"] == "match"
+    url = f"{case.url}/{first.json()['run_id']}"
+    path = case.storage.root / case.subject.storage_key
+    original = path.read_bytes()
+    path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+    for result in (case.client.get(url), case.client.post(case.url, json=case.payload)):
+        assert result.status_code == 409 and result.json()["detail"]["code"] == "validation_original_invalid"
+        assert str(path) not in result.text
+
+
+@pytest.mark.postgres_security
+@pytest.mark.parametrize("failure", ["timeout", "disconnect", "invalid_catalog"])
+def test_security_database_failures_are_safe(security_packet, failure):
+    case = security_packet
+    case.publish()
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    if failure == "invalid_catalog":
+        with case.sessions.migrator.begin() as session:
+            session.execute(text("""
+                UPDATE reference_comparison_items SET specification = CAST(:spec AS jsonb) WHERE requirement_id = :id
+            """), {"spec": "[]", "id": case.requirement.requirement_id})
+
+    def fault(conn, cursor, statement, parameters, *_):
+        if "reference_read_comparison_manifest(" in statement:
+            if failure == "timeout":
+                cursor.execute("SET LOCAL statement_timeout = '10ms'")
+                return "SELECT pg_sleep(0.2)", ()
+            if failure == "disconnect":
+                conn.connection.driver_connection.close()
+        return statement, parameters
+
+    event.listen(case.engine, "before_cursor_execute", fault, retval=True)
+    try:
+        response = case.client.post(case.url, json=case.payload)
+        assert response.status_code == 503
+        assert response.json()["detail"]["code"] == (
+            "comparison_manifest_invalid" if failure == "invalid_catalog" else "validation_database_failed"
+        )
+        assert case.sessions.schema not in response.text and "SELECT" not in response.text
+    finally:
+        event.remove(case.engine, "before_cursor_execute", fault)
 
 
 def test_manifest_rejects_ineligible_versions_and_unassigned_operator(admission, registry, sessions):

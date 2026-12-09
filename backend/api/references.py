@@ -28,6 +28,8 @@ Actor = Annotated[Identity | None, Depends(verified_identity)]
 
 def registry(request: Request, identity: Actor):
     trusted_subject(identity, write=request.method not in {"GET", "HEAD"})
+    if identity.organization_id is not None:
+        raise DocumentError("reference_access_denied", "Реестр доступен только операторам без области организации.", 403)
     try:
         yield request.app.state.reference_registry
     except SQLAlchemyError:

@@ -6,7 +6,8 @@ from backend.references.database import MIGRATOR_ROLE, create_registry_engine, p
 
 
 def migrate(connection):
-    context.configure(connection=connection, version_table="reference_schema_revision")
+    context.configure(connection=connection, version_table="reference_schema_revision",
+                      version_table_schema=context.config.attributes.get("version_table_schema"))
     with context.begin_transaction():
         context.run_migrations()
 

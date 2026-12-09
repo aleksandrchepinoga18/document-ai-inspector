@@ -150,6 +150,7 @@ def _limit() -> DocumentError:
 def _load_snapshot(primary, identity: Identity, data: ValidationRequest) -> _Snapshot:
     criteria = RetrievalCriteria(data.project_id, data.authority, data.scope)
     with primary.connect().execution_options(isolation_level="REPEATABLE READ") as conn, conn.begin():
+        conn.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
         manifest = load_manifest(conn, criteria, identity)
         if manifest is None or manifest.id != data.profile_id or manifest.profile is None:
             if not has_project_grant(conn, identity, data.project_id):
@@ -221,6 +222,19 @@ def _compile(manifest: Manifest):
                             422) from None
 
 
+def _read_original(storage: OriginalStorage, version: _Version) -> bytes:
+    digest = version.admission.source_hash
+    try:
+        original = storage.read(version.storage_key, digest, version.size)
+    except DocumentError as exc:
+        if exc.code != "reference_integrity":
+            raise
+        raise DocumentError("validation_original_invalid", "Происхождение оригинала не подтверждено.", 409) from None
+    if len(original) != version.size or sha256(original) != digest:
+        raise DocumentError("validation_original_invalid", "Происхождение оригинала не подтверждено.", 409)
+    return original
+
+
 def _document_set(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalStorage):
     slots, reports = [], {}
     for index, (version_id, version) in enumerate(sorted(snapshot.versions.items())):
@@ -236,9 +250,7 @@ def _document_set(snapshot: _Snapshot, data: ValidationRequest, storage: Origina
         )
         if len(fields) > MAX_FIELDS_PER_DOCUMENT:
             raise _limit()
-        original = storage.read(version.storage_key, pin.source_hash, version.size)
-        if len(original) != version.size or sha256(original) != pin.source_hash:
-            raise DocumentError("validation_original_invalid", "Происхождение оригинала не подтверждено.", 409)
+        original = _read_original(storage, version)
         slots.append(DocumentSlot(alias=alias, purpose=purpose, document_type=version.document_type,
                                   role=purpose, expected=pin, document=DocumentInput(pin=pin, original=original),
                                   fields=fields))
@@ -265,7 +277,10 @@ def _evaluate(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalSto
                 continue
             path = f"{slot.alias}.f{position}"
             fact = facts.get(path)
-            if isinstance(fact, ObservedScalar):
+            expected_type = ObservedScalar if slot.purpose == "subject" else ObservedConstraint
+            if fact is not None and (not isinstance(fact, expected_type) or fact.pin != slot.expected):
+                issues[slot.alias] = "evidence_provenance_mismatch"
+            elif isinstance(fact, ObservedScalar):
                 subject_evidence.append(fact)
             elif isinstance(fact, ObservedConstraint):
                 reference_evidence.append(fact)
@@ -330,6 +345,10 @@ class ValidationService:
         if current != expected:
             raise _snapshot_changed()
 
+    def _verify_originals(self, snapshot: _Snapshot) -> None:
+        for version in snapshot.versions.values():
+            _read_original(self.storage, version)
+
     def start(self, actor: Identity | None, data: ValidationRequest) -> bytes:
         subject = trusted_subject(actor, write=False)
         if actor.organization_id != data.organization_id:
@@ -342,6 +361,7 @@ class ValidationService:
             report = _evaluate(initial, data, self.storage, self.settings, run_id).model_dump_json().encode("utf-8")
             if len(report) > _REPORT_LIMIT:
                 raise _limit()
+            self._verify_originals(initial)
             self._recheck(actor, data, initial)
             with self._lock:
                 now = monotonic()
@@ -364,5 +384,7 @@ class ValidationService:
         if (run is None or run.owner != subject
                 or actor.organization_id != run.request.organization_id):
             raise DocumentError("validation_run_unavailable", "Отчёт проверки недоступен.", 404)
+        self._recheck(actor, run.request, run.snapshot)
+        self._verify_originals(run.snapshot)
         self._recheck(actor, run.request, run.snapshot)
         return run.report

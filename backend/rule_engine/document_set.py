@@ -8,6 +8,7 @@ from uuid import UUID
 from docx.oxml.ns import qn
 from pydantic import Field, model_validator
 
+from backend.comparison.evidence import document_claims
 from backend.comparison.matching import label_key, matching_claims
 from backend.comparison.normalization import Value
 from backend.comparison.profiles import Rule
@@ -256,6 +257,7 @@ def _prepare_set(document_set: DocumentSet, settings: Settings, admitted: frozen
             facts[key] = PresentDocument(pin=pin, role=slot.role, document_type=slot.document_type, purpose=slot.purpose)
             source_map = {source.id: source for source in sources}
             empty_labels = set()
+            grounded_claims = frozenset()
             if catalog:
                 # An explicit empty declaration can make a field ambiguous across subjects.
                 empty_labels = {
@@ -263,12 +265,15 @@ def _prepare_set(document_set: DocumentSet, settings: Settings, admitted: frozen
                     for source in sources if source.kind in {"paragraph", "heading"} and source.text
                     for line in map(str.strip, source.text.splitlines()) if line.endswith((":", "="))
                 }
+                grounded_claims = frozenset(document_claims(source_map))
             for field in slot.fields:
                 path = f"{slot.alias}.{field.name}"
                 claims, blocked = matching_claims(source_map, field.label)
                 blocked |= label_key(field.label) in empty_labels
                 fact = None
-                if not blocked and len(claims) == 1:
+                if (not blocked and len(claims) == 1
+                        and (not catalog or (claims[0] in grounded_claims
+                                             and label_key(claims[0].name) == label_key(field.label)))):
                     claim = claims[0]
                     citations = (claim.citation, claim.label) if claim.label else (claim.citation,)
                     if catalog and slot.purpose == "reference":

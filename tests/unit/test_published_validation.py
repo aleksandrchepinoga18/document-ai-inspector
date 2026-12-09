@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from docx import Document
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from backend.api.references import verified_identity
 from backend.api.validation import router
@@ -22,6 +23,7 @@ from backend.references.service import Identity
 from backend.references.storage import sha256
 from backend.retrieval.policy import EligibleVersion
 from backend.rule_engine import ValidatorRegistry
+from backend.rule_engine import document_set
 from backend.rule_engine.validators import SCALAR_COMPARISON
 
 
@@ -106,7 +108,7 @@ def test_published_packet_and_reproducibility(packet):
     assert subject["citations"][0]["anchor"]["source_id"]
     assert voltage["reference_evidence"][0]["raw_value"] == "at most 24 V"
     assert identifier["subject_evidence"][0]["pin"]["version_id"] == str(packet.annex.version_id)
-    assert packet.manifest.call_count == packet.eligible.call_count == 3
+    assert packet.manifest.call_count == packet.eligible.call_count == 4
     packet.primary.connect.return_value.execution_options.assert_called_with(isolation_level="REPEATABLE READ")
     repeated = run(packet, packet.request.model_copy(update={"documents": packet.request.documents[::-1]}))
     assert repeated.pop("run_id") != report.pop("run_id")
@@ -164,6 +166,33 @@ def test_original_is_hashed_independently_of_storage(packet):
     packet.originals[key] = bytes([source[0] ^ 1]) + source[1:]
     with pytest.raises(DocumentError, match="Происхождение"):
         run(packet)
+
+
+@pytest.mark.parametrize("stage", ["during_run", "saved_report"])
+def test_original_change_blocks_delivery(packet, monkeypatch, stage):
+    key = packet.metadata[packet.subject.version_id][4]
+    original = packet.originals[key]
+
+    def corrupt():
+        packet.originals[key] = bytes([original[0] ^ 1]) + original[1:]
+
+    if stage == "saved_report":
+        saved = run(packet)
+        corrupt()
+        deliver = lambda: packet.service.get(packet.actor, UUID(saved["run_id"]))
+    else:
+        evaluate = validation.evaluate_program
+
+        def finish(*args):
+            result = evaluate(*args)
+            corrupt()
+            return result
+
+        monkeypatch.setattr(validation, "evaluate_program", finish)
+        deliver = lambda: run(packet)
+    with pytest.raises(DocumentError) as failure:
+        deliver()
+    assert failure.value.code == "validation_original_invalid"
 
 
 @pytest.mark.parametrize("event", ["reference_revoked", "subject_revoked", "published_revision", "policy_changed"])
@@ -233,6 +262,33 @@ def test_cannot_select_one_of_multiple_declarations(packet, second_value, reason
     assert report["results"][0]["decision"] == {"status": "unknown", "reason": reason}
 
 
+@pytest.mark.parametrize("tamper", ["anchor", "value", "other_document"])
+def test_claim_must_be_grounded_in_its_own_original(packet, monkeypatch, tamper):
+    match = document_set.matching_claims
+
+    def matching(sources, label):
+        claims, blocked = match(sources, label)
+        if label == "Measured voltage" and claims:
+            claim, = claims
+            citation = claim.citation
+            if tamper == "anchor":
+                claim = replace(claim, citation=replace(citation, anchor=replace(citation.anchor, start=1)))
+            elif tamper == "value":
+                claim = replace(claim, raw_value="23 V")
+            else:
+                # This is a genuine claim from the annex, outside the selected source map.
+                other = packet.metadata[packet.annex.version_id][4]
+                sources, _ = document_set.original_sources(document_set.parse_document(packet.originals[other]))
+                claim = match({item.id: item for item in sources}, "Class")[0][0]
+            return (claim,), blocked
+        return claims, blocked
+
+    monkeypatch.setattr(document_set, "matching_claims", matching)
+    report = run(packet)
+    assert report["status"] == "unknown"
+    assert report["results"][0]["decision"]["reason"] == "unconfirmed_document_facts"
+
+
 def test_unrecognized_dsl_schema_fails_closed(packet, monkeypatch):
     monkeypatch.setattr(validation, "_DSL_VERSION", 2)
     with pytest.raises(DocumentError) as error:
@@ -275,3 +331,19 @@ def test_api_accepts_only_ids_and_server_identity(packet):
         assert client.get(report_url).status_code == 404
         app.dependency_overrides[verified_identity] = lambda: replace(packet.actor, organization_id=uuid4())
         assert client.get(report_url).status_code == 404
+
+
+def test_api_database_outage_does_not_deliver_saved_result(packet):
+    report = run(packet)
+    packet.primary.connect.side_effect = OperationalError("private_sql", {}, Exception("private_host"))
+    app = create_app(packet.settings)
+    app.state.validation_service = packet.service
+    app.include_router(router)
+    app.dependency_overrides[verified_identity] = lambda: packet.actor
+    with TestClient(app) as client:
+        url = "/v1/validation-runs"
+        for response in (client.post(url, json=packet.request.model_dump(mode="json")),
+                         client.get(f"{url}/{report['run_id']}")):
+            assert response.status_code == 503
+            assert response.json()["detail"]["code"] == "validation_database_failed"
+            assert "private" not in response.text
