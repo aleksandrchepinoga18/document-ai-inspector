@@ -170,3 +170,77 @@ def rewrite_zip(data: bytes, replacements: dict[str, bytes], omit=()) -> bytes:
             info.compress_type = zipfile.ZIP_DEFLATED
             target.writestr(info, payload)
     return output.getvalue()
+
+
+@pytest.fixture
+def packet(monkeypatch):
+    """Published-profile packet backed by in-memory DOCX and simulated SQL reads."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, Mock
+    from uuid import uuid4
+
+    from docx import Document
+
+    from backend.comparison import validation
+    from backend.comparison.catalog import Manifest, Requirement
+    from backend.comparison.profiles import ProfileInfo, Rule
+    from backend.core.config import Settings
+    from backend.references.service import Identity
+    from backend.references.storage import sha256
+    from backend.retrieval.policy import EligibleVersion
+
+    organization, project, profile = uuid4(), uuid4(), uuid4()
+    criteria = dict(project_id=project, authority="corp", scope="packet")
+    actor = Identity("verified-reader", may_read_references=True, organization_id=organization)
+    originals, metadata, admission = {}, {}, {}
+
+    def add(*paragraphs, kind):
+        document = Document()
+        for text in paragraphs:
+            document.add_paragraph(text)
+        stream = io.BytesIO()
+        document.save(stream)
+        body = stream.getvalue()
+        digest, version_id, document_id = sha256(body), uuid4(), uuid4()
+        key = f"{digest}.docx"
+        originals[key] = body
+        metadata[version_id] = (version_id, document_id, "v1", digest, key, len(body), kind)
+        admission[version_id] = EligibleVersion(
+            version_id, 3, document_id=document_id, revision="v1", source_hash=digest,
+            valid_from=datetime(2026, 1, 1, tzinfo=timezone.utc), valid_until=None, **criteria,
+        )
+        return validation.SelectedDocument(document_id=document_id, version_id=version_id)
+
+    primary = MagicMock()
+    conn = primary.connect.return_value.execution_options.return_value.__enter__.return_value
+    conn.execute.return_value.all.side_effect = lambda: [row for key, row in metadata.items() if key in admission]
+    reference = add("Voltage limit: at most 24 V", "Safety class: A1", kind="specification")
+    subject = add("Measured voltage: 24000 mV", kind="inspection")
+    annex = add("Class: A1", kind="annex")
+    rules = (
+        Requirement(uuid4(), "Measured voltage", "Voltage limit", "numeric", frozenset({reference.version_id}),
+                    Rule(data_type="decimal", operation="maximum", maximum="24", unit="V")),
+        Requirement(uuid4(), "Class", "Safety class", "identifier", frozenset({reference.version_id}),
+                    Rule(data_type="identifier", operation="exact", expected="A1")),
+    )
+    manifest = Mock(return_value=Manifest(3, rules, profile, ProfileInfo(
+        organization_id=organization, industry="engineering", name="Packet",
+    )))
+    eligible = Mock(side_effect=lambda _, __, ___, *, version_ids: tuple(
+        item for key, item in admission.items() if key in version_ids
+    ))
+    grant = Mock(return_value=True)
+    monkeypatch.setattr(validation, "load_manifest", manifest)
+    monkeypatch.setattr(validation, "list_eligible_versions", eligible)
+    monkeypatch.setattr(validation, "has_project_grant", grant)
+    storage = Mock()
+    storage.read.side_effect = lambda key, *_: originals[key]
+    settings = Settings(_env_file=None, reference_database_url="")
+    service = validation.ValidationService(primary, storage, settings)
+    request = validation.ValidationRequest(organization_id=organization, profile_id=profile,
+                                           documents=(subject, annex), **criteria)
+    return SimpleNamespace(service=service, actor=actor, request=request, manifest=manifest, primary=primary,
+                           conn=conn, eligible=eligible, grant=grant, storage=storage, reference=reference,
+                           subject=subject, annex=annex, metadata=metadata, admission=admission,
+                           originals=originals, add=add, settings=settings)

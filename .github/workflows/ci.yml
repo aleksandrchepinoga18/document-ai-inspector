@@ -41,13 +41,17 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-e1.txt
 
-      - name: Install locked dependencies
-        run: python -m pip install --require-hashes -r requirements.txt
+      - name: Install locked dependencies including E1
+        run: python -m pip install --require-hashes -r requirements-e1.txt
 
       - name: Verify dependency compatibility
-        run: python -m pip check
+        run: |
+          python -m pip check
+          python -c "from langgraph.graph import StateGraph"
 
       # Keep all ordinary tests. Only existing opt-in external tests are excluded.
       - name: Test with backend coverage of at least 80 percent
