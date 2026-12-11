@@ -1,0 +1,3 @@
+# Optional internal orchestration. Install alongside requirements.txt.
+-c requirements.in
+langgraph==1.2.25

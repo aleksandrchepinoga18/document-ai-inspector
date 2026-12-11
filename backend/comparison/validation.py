@@ -22,7 +22,8 @@ from backend.references.service import Identity, trusted_subject
 from backend.references.storage import OriginalStorage, sha256
 from backend.retrieval.policy import EligibleVersion, RetrievalCriteria, has_project_grant, list_eligible_versions
 from backend.rule_engine import compile_program, evaluate_program
-from backend.rule_engine.contracts import MAX_RULES, Contract, Decision, Fact, Revision, RuleResult
+from backend.rule_engine.contracts import MAX_RULES, Contract, Decision, Evaluation, Fact, Revision, RuleResult
+from backend.rule_engine.engine import CompiledProgram
 from backend.rule_engine.document_set import (
     MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_FIELDS_PER_DOCUMENT, DocumentInput, DocumentPin, DocumentSet, DocumentSlot,
     FieldSelection, ObservedConstraint, ObservedScalar, _prepare_set,
@@ -203,7 +204,7 @@ def _load_snapshot(primary, identity: Identity, data: ValidationRequest) -> _Sna
         return _Snapshot(manifest, metadata, references)
 
 
-def _compile(manifest: Manifest):
+def _compile(manifest: Manifest) -> CompiledProgram:
     rules = []
     for requirement in manifest.requirements:
         if requirement.specification is None:
@@ -259,9 +260,23 @@ def _document_set(snapshot: _Snapshot, data: ValidationRequest, storage: Origina
     return DocumentSet(organization_id=data.organization_id, project_id=data.project_id, slots=tuple(slots)), reports
 
 
-def _evaluate(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalStorage,
-              settings: Settings, run_id: UUID) -> ValidationReport:
-    program = _compile(snapshot.manifest)
+@dataclass(frozen=True)
+class _Observation:
+    subjects: tuple[ObservedScalar, ...]
+    references: tuple[ObservedConstraint, ...]
+    issues: dict[str, str]
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class _Evidence:
+    documents: dict[str, ReportDocument]
+    inputs: dict[str, object]
+    observations: tuple[_Observation, ...]
+
+
+def _extract_evidence(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalStorage,
+                      settings: Settings) -> _Evidence:
     try:
         document_set, documents = _document_set(snapshot, data, storage)
         admitted = frozenset(slot.expected for slot in document_set.slots if slot.purpose == "reference")
@@ -297,19 +312,27 @@ def _evaluate(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalSto
             observation = subject_evidence[0]
             inputs[str(requirement.id)] = Fact(data_type=observation.data_type, value=observation.value,
                                                unit=observation.unit).model_dump()
-        observations.append((subject_evidence, reference_evidence, issues, reason))
-    evaluation = evaluate_program(program, inputs)
+        observations.append(_Observation(tuple(subject_evidence), tuple(reference_evidence), issues, reason))
+    return _Evidence(documents, inputs, tuple(observations))
+
+
+def _resolve_uncertainty(manifest: Manifest, evidence: _Evidence,
+                         evaluation: Evaluation) -> tuple[RequirementResult, ...]:
     results = []
-    for item, requirement, observed in zip(evaluation.results, snapshot.manifest.requirements, observations, strict=True):
-        subjects, references, issues, reason = observed
-        decision = Decision(status="unknown", reason=reason) if reason else item.decision
+    for item, requirement, observed in zip(evaluation.results, manifest.requirements, evidence.observations, strict=True):
+        decision = Decision(status="unknown", reason=observed.reason) if observed.reason else item.decision
         results.append(RequirementResult(rule_id=item.rule_id, validator=item.validator,
                                          validator_version=item.validator_version, decision=decision,
                                          input_name=requirement.input_name, reference_name=requirement.reference_name,
                                          specification=requirement.specification,
                                          explanation=_EXPLANATIONS.get(decision.reason, "Условие правила не подтверждено."),
-                                         subject_evidence=tuple(subjects),
-                                         reference_evidence=tuple(references), unavailable=issues))
+                                         subject_evidence=observed.subjects,
+                                         reference_evidence=observed.references, unavailable=observed.issues))
+    return tuple(results)
+
+
+def _build_report(data: ValidationRequest, run_id: UUID, profile_revision: int,
+                  documents: dict[str, ReportDocument], results: tuple[RequirementResult, ...]) -> ValidationReport:
     statuses = {item.decision.status for item in results}
     complete = not any(item.decision.status == "unknown" and item.specification.required for item in results)
     if "mismatch" in statuses:
@@ -319,9 +342,32 @@ def _evaluate(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalSto
     else:
         status = next(value for value in ("match", "unknown", "not_applicable") if value in statuses)
     return ValidationReport(run_id=run_id, organization_id=data.organization_id, project_id=data.project_id,
-                            profile_id=data.profile_id, profile_revision=evaluation.profile_revision,
+                            profile_id=data.profile_id, profile_revision=profile_revision,
                             authority=data.authority, scope=data.scope, status=status,
-                            complete=complete and status != "unknown", documents=documents, results=tuple(results))
+                            complete=complete and status != "unknown", documents=documents, results=results)
+
+
+def _evaluate(snapshot: _Snapshot, data: ValidationRequest, storage: OriginalStorage,
+              settings: Settings, run_id: UUID) -> ValidationReport:
+    program = _compile(snapshot.manifest)
+    evidence = _extract_evidence(snapshot, data, storage, settings)
+    evaluation = evaluate_program(program, evidence.inputs)
+    results = _resolve_uncertainty(snapshot.manifest, evidence, evaluation)
+    return _build_report(data, run_id, evaluation.profile_revision, evidence.documents, results)
+
+
+def _serialize_report(report: ValidationReport) -> bytes:
+    body = report.model_dump_json().encode("utf-8")
+    if len(body) > _REPORT_LIMIT:
+        raise _limit()
+    return body
+
+
+def _validation_subject(actor: Identity | None, data: ValidationRequest) -> str:
+    subject = trusted_subject(actor, write=False)
+    if actor is None or actor.organization_id != data.organization_id:
+        raise _denied()
+    return subject
 
 
 class ValidationService:
@@ -350,17 +396,13 @@ class ValidationService:
             _read_original(self.storage, version)
 
     def start(self, actor: Identity | None, data: ValidationRequest) -> bytes:
-        subject = trusted_subject(actor, write=False)
-        if actor.organization_id != data.organization_id:
-            raise _denied()
+        subject = _validation_subject(actor, data)
         if not self._active.acquire(blocking=False):
             raise DocumentError("validation_busy", "Достигнут лимит одновременных проверок.", 503)
         try:
             initial = _load_snapshot(self.primary, actor, data)
             run_id = uuid4()
-            report = _evaluate(initial, data, self.storage, self.settings, run_id).model_dump_json().encode("utf-8")
-            if len(report) > _REPORT_LIMIT:
-                raise _limit()
+            report = _serialize_report(_evaluate(initial, data, self.storage, self.settings, run_id))
             self._verify_originals(initial)
             self._recheck(actor, data, initial)
             with self._lock:
