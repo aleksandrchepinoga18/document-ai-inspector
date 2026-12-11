@@ -175,6 +175,7 @@ def _source_chunks(
 def search_references(
     primary: Engine, storage: OriginalStorage, settings: Settings, qdrant: Qdrant, embedder: Embeddings,
     identity: Identity | None, criteria: RetrievalCriteria, query: str, *, mode: SearchMode = "hybrid_rrf", top_k: int = 20,
+    version_ids: frozenset[UUID] | None = None,
 ) -> SearchResult:
     trusted_subject(identity, write=False)
     if not 1 <= top_k <= 100 or mode not in {"bm25_only", "dense_only", "hybrid_rrf"} or not query.strip():
@@ -183,7 +184,14 @@ def search_references(
         raise _unavailable()
     try:
         # Membership must be checked before accessing the project's Qdrant namespace.
-        eligible = list_eligible_versions(primary, identity, criteria)
+        if version_ids is None:
+            eligible = list_eligible_versions(primary, identity, criteria)
+        else:
+            eligible = list_eligible_versions(primary, identity, criteria, version_ids=version_ids)
+            if {version.version_id for version in eligible} != version_ids:
+                raise DocumentError("reference_access_denied", "Published reference access denied.", 403)
+            if not eligible:
+                return SearchResult("", mode, ())
         if not eligible and not has_project_grant(primary, identity, criteria.project_id):
             raise DocumentError("reference_access_denied", "Недостаточно прав для поиска по проекту.", 403)
         collection, manifest = _generation(qdrant, criteria.project_id, embedder)
@@ -230,7 +238,11 @@ def search_references(
     except EmbeddingInputTooLong:
         raise DocumentError("reference_embedding_input_too_long",
                             "Текст запроса превышает контекст embedding-модели.", 422) from None
-    except (SQLAlchemyError, QdrantError, IndexingError):
+    except SQLAlchemyError:
+        if version_ids is not None:
+            raise
+        raise _unavailable() from None
+    except (QdrantError, IndexingError):
         raise _unavailable() from None
     except DocumentError as exc:
         if exc.code == "reference_search_snapshot_changed" or exc.status_code in {401, 403, 503}:
