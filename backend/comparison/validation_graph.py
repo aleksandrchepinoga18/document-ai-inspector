@@ -119,7 +119,7 @@ def _resolve_uncertainty(state: _State, _invocation: _Invocation) -> _State:
     )}
 
 
-def _node(operation: Callable[[_State, _Invocation], _State], stage: str, timeout: float):
+def _bounded_operation(operation: Callable[[_State, _Invocation], _State], stage: str, timeout: float):
     async def attempt(state: _State, invocation: _Invocation) -> _State:
         if not _WORK_SLOTS.acquire(blocking=False):
             return {"status": "failed", "error": RunIssue(stage, "validation_busy")}
@@ -132,11 +132,11 @@ def _node(operation: Callable[[_State, _Invocation], _State], stage: str, timeou
         task.add_done_callback(lambda _: _WORK_SLOTS.release())
         return await asyncio.wrap_future(task)
 
-    async def run(state: _State, runtime: Runtime[_Invocation]) -> _State:
+    async def run(state: _State, invocation: _Invocation) -> _State:
         try:
             async with asyncio.timeout(timeout):
                 try:
-                    return await attempt(state, runtime.context)
+                    return await attempt(state, invocation)
                 except OperationalError as exc:
                     sqlstate = getattr(exc.orig, "sqlstate", None)
                     if stage != "resolve_publication_and_documents" or not (
@@ -144,7 +144,7 @@ def _node(operation: Callable[[_State, _Invocation], _State], stage: str, timeou
                     ):
                         raise
                     # The initial read-only transaction has ended. Retry once within the same budget.
-                    return await attempt(state, runtime.context)
+                    return await attempt(state, invocation)
         except TimeoutError:
             code = "validation_operation_timeout"
         except DocumentError as exc:
@@ -165,26 +165,43 @@ def _node(operation: Callable[[_State, _Invocation], _State], stage: str, timeou
     return run
 
 
-class PublishedValidationGraph:
-    """Run from trusted server code with an identity resolved by the application."""
+def _node(operation: Callable[[_State, _Invocation], _State], stage: str, timeout: float):
+    run_operation = _bounded_operation(operation, stage, timeout)
+
+    async def run(state: _State, runtime: Runtime[_Invocation]) -> _State:
+        return await run_operation(state, runtime.context)
+
+    return run
+
+
+def _step_limit(max_steps: int, agent_mode: AgentMode, agent_budget: int) -> int:
+    if agent_mode != "disabled" and max_steps == _MAX_STEPS:
+        # Start, choose/execute pairs, one exhaustion check, one replay, and finish.
+        return max_steps + 4 + 2 * agent_budget
+    return max_steps
+
+
+def _validation_run(state: _State) -> ValidationRun:
+    run_id = state["run_id"]
+    if state["status"] == "failed":
+        return ValidationRun(run_id, "failed", error=state["error"])
+    return ValidationRun(run_id, "completed", state["report"], warnings=state.get("warnings", ()),
+                         reference_candidates=state.get("reference_candidates", ()), agent=state.get("agent"))
+
+
+class _ValidationPipeline:
+    """Shared validation and agent operations for graph and sequential orchestration."""
 
     def __init__(
-        self, service: validation.ValidationService, *,
-        retrieval: tuple[Qdrant, Embeddings] | None = None, operation_timeout: float = 30,
-        max_steps: int = _MAX_STEPS, agent_mode: AgentMode = "disabled", agent_budget: int = MAX_AGENT_CALLS,
+        self, service: validation.ValidationService, retrieval: tuple[Qdrant, Embeddings] | None,
+        agent_mode: AgentMode, agent_budget: int,
     ):
-        if not 0 < operation_timeout <= 30 or not 1 <= max_steps <= _MAX_STEPS:
-            raise ValueError("Invalid validation graph limits.")
-        if agent_mode not in {"disabled", "deterministic", "ollama"} or not 1 <= agent_budget <= MAX_AGENT_CALLS:
-            raise ValueError("Invalid evidence agent settings.")
         self._service = service
         self._retrieval = retrieval
-        self._max_steps = max_steps
         self._agent = EvidenceAgent(service, retrieval, agent_mode, agent_budget)
-        if agent_mode != "disabled" and max_steps == _MAX_STEPS:
-            # Start, choose/execute pairs, one exhaustion check, one replay, and finish.
-            self._max_steps += 4 + 2 * agent_budget
-        nodes = (
+
+    def validation_operations(self):
+        return (
             ("validate_request", _validate_request),
             ("resolve_identity", _resolve_identity),
             ("resolve_publication_and_documents", self._snapshot),
@@ -195,88 +212,34 @@ class PublishedValidationGraph:
             ("resolve_uncertainty", _resolve_uncertainty),
             ("finalize_report", self._finalize),
         )
-        builder = StateGraph(_State, context_schema=_Invocation, input_schema=_RunInput, output_schema=_RunOutput)
-        builder.add_edge(START, nodes[0][0])
-        for name, operation in nodes:
-            builder.add_node(name, _node(operation, name, operation_timeout))
-        for (name, _), (next_name, _) in pairwise(nodes[:-1]):
-            builder.add_conditional_edges(name, lambda state: state["status"] == "failed",
-                                          {True: END, False: next_name})
-        if agent_mode == "disabled":
-            builder.add_conditional_edges("resolve_uncertainty", lambda state: state["status"] == "failed",
-                                          {True: END, False: "finalize_report"})
-        else:
-            self._add_agent(builder, operation_timeout)
-        builder.add_edge(nodes[-1][0], END)
-        self._graph = builder.compile(checkpointer=False)
 
-    async def run(
-        self, actor: Identity | None, request: validation.ValidationRequest | Mapping[str, object], *,
-        reference_query: str | None = None,
-    ) -> ValidationRun:
-        run_id = uuid4()
-        try:
-            # Evidence and identity must stay local even if tracing is enabled in the host.
-            with tracing_context(enabled=False):
-                async with asyncio.timeout(_RUN_TIMEOUT_SECONDS):
-                    state = await self._graph.ainvoke(
-                        {"run_id": run_id, "status": "running"},
-                        # LangGraph counts its initial input superstep as well.
-                        {"recursion_limit": self._max_steps + 1},
-                        context=_Invocation(actor, request, reference_query),
-                    )
-        except GraphRecursionError:
-            return ValidationRun(run_id, "failed", error=RunIssue(None, "validation_step_limit"))
-        except TimeoutError:
-            return ValidationRun(run_id, "failed", error=RunIssue(None, "validation_run_timeout"))
-        if state["status"] == "failed":
-            return ValidationRun(run_id, "failed", error=state["error"])
-        return ValidationRun(run_id, "completed", state["report"], warnings=state.get("warnings", ()),
-                             reference_candidates=state.get("reference_candidates", ()), agent=state.get("agent"))
-
-    def _add_agent(self, builder: StateGraph, timeout: float) -> None:
-        nodes = (
+    def agent_operations(self):
+        return (
             ("agent_start", self._agent_start), ("agent_choose", self._agent_choose),
             ("agent_execute", self._agent_execute), ("agent_revalidate", self._agent_revalidate),
             ("agent_finish", self._agent_finish),
         )
-        for name, operation in nodes:
-            builder.add_node(name, _node(operation, name, timeout))
 
-        def after_baseline(state: _State):
-            if state["status"] == "failed":
-                return "failed"
-            return "unknown" if any(item.decision.status == "unknown" for item in state["results"]) else "known"
+    @staticmethod
+    def after_baseline(state: _State):
+        if state["status"] == "failed":
+            return "failed"
+        return "unknown" if any(item.decision.status == "unknown" for item in state["results"]) else "known"
 
-        def after_selection(state: _State):
-            if state["status"] == "failed":
-                return "failed"
-            return "finish" if state["agent_state"].resolution.reason else "execute"
+    @staticmethod
+    def after_selection(state: _State):
+        if state["status"] == "failed":
+            return "failed"
+        return "finish" if state["agent_state"].resolution.reason else "execute"
 
-        def after_tool(state: _State):
-            if state["status"] == "failed":
-                return "failed"
-            agent = state["agent_state"]
-            if agent.resolution.reason:
-                return "finish"
-            return "revalidate" if agent.recheck_fragment else "choose"
-
-        builder.add_conditional_edges("resolve_uncertainty", after_baseline, {
-            "failed": END, "unknown": "agent_start", "known": "finalize_report",
-        })
-        builder.add_conditional_edges("agent_choose", after_selection, {
-            "failed": END, "finish": "agent_finish", "execute": "agent_execute",
-        })
-        builder.add_conditional_edges("agent_execute", after_tool, {
-            "failed": END, "finish": "agent_finish", "revalidate": "agent_revalidate", "choose": "agent_choose",
-        })
-        builder.add_conditional_edges("agent_revalidate", after_tool, {
-            "failed": END, "finish": "agent_finish", "choose": "agent_choose",
-        })
-        builder.add_conditional_edges("agent_start", lambda state: state["status"] == "failed",
-                                      {True: END, False: "agent_choose"})
-        builder.add_conditional_edges("agent_finish", lambda state: state["status"] == "failed",
-                                      {True: END, False: "finalize_report"})
+    @staticmethod
+    def after_tool(state: _State):
+        if state["status"] == "failed":
+            return "failed"
+        agent = state["agent_state"]
+        if agent.resolution.reason:
+            return "finish"
+        return "revalidate" if agent.recheck_fragment else "choose"
 
     @staticmethod
     def _packet(state: _State) -> AgentPacket:
@@ -367,3 +330,76 @@ class PublishedValidationGraph:
         self._service._verify_originals(state["snapshot"])
         self._service._recheck(state["identity"], state["request"], state["snapshot"])
         return {"report": report, "status": "completed"}
+
+
+class PublishedValidationGraph(_ValidationPipeline):
+    """Run from trusted server code with an identity resolved by the application."""
+
+    def __init__(
+        self, service: validation.ValidationService, *,
+        retrieval: tuple[Qdrant, Embeddings] | None = None, operation_timeout: float = 30,
+        max_steps: int = _MAX_STEPS, agent_mode: AgentMode = "disabled", agent_budget: int = MAX_AGENT_CALLS,
+    ):
+        if not 0 < operation_timeout <= 30 or not 1 <= max_steps <= _MAX_STEPS:
+            raise ValueError("Invalid validation graph limits.")
+        if agent_mode not in {"disabled", "deterministic", "ollama"} or not 1 <= agent_budget <= MAX_AGENT_CALLS:
+            raise ValueError("Invalid evidence agent settings.")
+        super().__init__(service, retrieval, agent_mode, agent_budget)
+        self._max_steps = _step_limit(max_steps, agent_mode, agent_budget)
+        nodes = self.validation_operations()
+        builder = StateGraph(_State, context_schema=_Invocation, input_schema=_RunInput, output_schema=_RunOutput)
+        builder.add_edge(START, nodes[0][0])
+        for name, operation in nodes:
+            builder.add_node(name, _node(operation, name, operation_timeout))
+        for (name, _), (next_name, _) in pairwise(nodes[:-1]):
+            builder.add_conditional_edges(name, lambda state: state["status"] == "failed",
+                                          {True: END, False: next_name})
+        if agent_mode == "disabled":
+            builder.add_conditional_edges("resolve_uncertainty", lambda state: state["status"] == "failed",
+                                          {True: END, False: "finalize_report"})
+        else:
+            self._add_agent(builder, operation_timeout)
+        builder.add_edge(nodes[-1][0], END)
+        self._graph = builder.compile(checkpointer=False)
+
+    async def run(
+        self, actor: Identity | None, request: validation.ValidationRequest | Mapping[str, object], *,
+        reference_query: str | None = None,
+    ) -> ValidationRun:
+        run_id = uuid4()
+        try:
+            # Evidence and identity must stay local even if tracing is enabled in the host.
+            with tracing_context(enabled=False):
+                async with asyncio.timeout(_RUN_TIMEOUT_SECONDS):
+                    state = await self._graph.ainvoke(
+                        {"run_id": run_id, "status": "running"},
+                        # LangGraph counts its initial input superstep as well.
+                        {"recursion_limit": self._max_steps + 1},
+                        context=_Invocation(actor, request, reference_query),
+                    )
+        except GraphRecursionError:
+            return ValidationRun(run_id, "failed", error=RunIssue(None, "validation_step_limit"))
+        except TimeoutError:
+            return ValidationRun(run_id, "failed", error=RunIssue(None, "validation_run_timeout"))
+        return _validation_run(state)
+
+    def _add_agent(self, builder: StateGraph, timeout: float) -> None:
+        for name, operation in self.agent_operations():
+            builder.add_node(name, _node(operation, name, timeout))
+
+        builder.add_conditional_edges("resolve_uncertainty", self.after_baseline, {
+            "failed": END, "unknown": "agent_start", "known": "finalize_report",
+        })
+        builder.add_conditional_edges("agent_choose", self.after_selection, {
+            "failed": END, "finish": "agent_finish", "execute": "agent_execute",
+        })
+        builder.add_conditional_edges("agent_execute", self.after_tool, {
+            "failed": END, "finish": "agent_finish", "revalidate": "agent_revalidate", "choose": "agent_choose",
+        })
+        builder.add_conditional_edges("agent_revalidate", self.after_tool, {
+            "failed": END, "finish": "agent_finish", "choose": "agent_choose",
+        })
+        builder.add_conditional_edges("agent_start", lambda state: state["status"] == "failed",
+                                      {True: END, False: "agent_choose"})
+        builder.add_conditional_edges("agent_finish", lambda state: state["status"] == "failed",
+                                      {True: END, False: "finalize_report"})
