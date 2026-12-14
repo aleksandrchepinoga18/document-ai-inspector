@@ -224,9 +224,23 @@ def _test_environment(values):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     epilog="Use 'test -- -s -k EXPRESSION' to select tests and show their output.")
     parser.add_argument("action", choices=("start", "status", "check", "test", "stop"))
-    action = parser.parse_args(argv).action
+    args = list(sys.argv[1:] if argv is None else argv)
+    split = args.index("--") if "--" in args else len(args)
+    action = parser.parse_args(args[:split]).action
+    pytest_args = args[split + 1:]
+    if split < len(args):
+        if action != "test":
+            parser.error("pytest arguments after -- are only supported for test.")
+        # Keep test paths, marker, configuration and plugin selection fixed.
+        options = argparse.ArgumentParser(prog=f"{parser.prog} test --", add_help=False, allow_abbrev=False)
+        options.add_argument("-k", metavar="EXPRESSION")
+        for flag in ("-s", "-q", "-v", "-x"):
+            options.add_argument(flag, action="count")
+        options.add_argument("--maxfail", type=int)
+        options.parse_args(pytest_args)
     env = _docker_env()
     try:
         _verify_docker(env, require_loopback_guard=action not in {"status", "stop"})
@@ -253,7 +267,7 @@ def main(argv=None):
         if action == "test":
             return subprocess.call(
                 (sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "external and postgres_security",
-                 "tests/integration/test_reference_postgres.py"),
+                 "tests/integration/test_reference_postgres.py", *pytest_args),
                 cwd=ROOT, env=_test_environment(values),
             )
         return 0

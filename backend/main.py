@@ -35,6 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from backend.api.retrieval import router as retrieval_router
         from backend.api.validation import router as validation_router
         from backend.comparison.validation import ValidationService
+        from backend.comparison.validation_storage import PostgresValidationRunStore
         from backend.references.database import RUNTIME_ROLE, create_registry_engine, registry_sessions, verify_runtime_role
         from backend.references.service import ReferenceRegistry
         from backend.references.storage import LocalOriginalStorage
@@ -46,6 +47,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         application.state.validation_service = ValidationService(
             engine, application.state.reference_registry.storage, settings,
+            report_store=PostgresValidationRunStore(
+                engine, application.state.reference_registry.storage, settings.validation_report_retention_days,
+            ),
         )
         application.include_router(reference_router)
         application.include_router(retrieval_router)

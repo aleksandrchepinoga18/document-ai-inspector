@@ -2,14 +2,17 @@
 
 import json
 from collections import OrderedDict
+from contextlib import nullcontext
 from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock
 from time import monotonic
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.comparison.catalog import Manifest, load_manifest
 from backend.comparison.profiles import Rule
@@ -28,6 +31,9 @@ from backend.rule_engine.document_set import (
     MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_FIELDS_PER_DOCUMENT, DocumentInput, DocumentPin, DocumentSet, DocumentSlot,
     FieldSelection, ObservedConstraint, ObservedScalar, _prepare_set,
 )
+
+if TYPE_CHECKING:
+    from backend.comparison.validation_storage import ValidationRunStore
 
 
 _MAPPING_VERSION = 1
@@ -150,7 +156,10 @@ def _limit() -> DocumentError:
 
 def _load_snapshot(primary, identity: Identity, data: ValidationRequest) -> _Snapshot:
     criteria = RetrievalCriteria(data.project_id, data.authority, data.scope)
-    with primary.connect().execution_options(isolation_level="REPEATABLE READ") as conn, conn.begin():
+    reader = nullcontext(primary) if isinstance(primary, Connection) else primary.connect().execution_options(
+        isolation_level="REPEATABLE READ",
+    )
+    with reader as conn, (nullcontext() if isinstance(primary, Connection) else conn.begin()):
         conn.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
         manifest = load_manifest(conn, criteria, identity)
         if manifest is None or manifest.id != data.profile_id or manifest.profile is None:
@@ -370,30 +379,39 @@ def _validation_subject(actor: Identity | None, data: ValidationRequest) -> str:
     return subject
 
 
-class ValidationService:
-    """Keep short-lived reports in process and check fresh admission on every delivery."""
+def _current_snapshot(primary, actor: Identity, data: ValidationRequest) -> _Snapshot:
+    try:
+        return _load_snapshot(primary, actor, data)
+    except DocumentError as exc:
+        if exc.status_code in {403, 404, 409, 422}:
+            raise _snapshot_changed() from None
+        raise
 
-    def __init__(self, primary, storage: OriginalStorage, settings: Settings):
+
+def _verify_originals(storage: OriginalStorage, snapshot: _Snapshot) -> None:
+    for version in snapshot.versions.values():
+        _read_original(storage, version)
+
+
+class ValidationService:
+    """Validate documents and check fresh admission on every report delivery."""
+
+    def __init__(self, primary, storage: OriginalStorage, settings: Settings, *,
+                 report_store: "ValidationRunStore | None" = None):
         self.primary = primary
         self.storage = storage
         self.settings = settings
+        self.report_store = report_store
         self._active = BoundedSemaphore(2)
         self._lock = Lock()
         self._runs: OrderedDict[UUID, _Run] = OrderedDict()
 
     def _recheck(self, actor: Identity, data: ValidationRequest, expected: _Snapshot) -> None:
-        try:
-            current = _load_snapshot(self.primary, actor, data)
-        except DocumentError as exc:
-            if exc.status_code in {403, 404, 409, 422}:
-                raise _snapshot_changed() from None
-            raise
-        if current != expected:
+        if _current_snapshot(self.primary, actor, data) != expected:
             raise _snapshot_changed()
 
     def _verify_originals(self, snapshot: _Snapshot) -> None:
-        for version in snapshot.versions.values():
-            _read_original(self.storage, version)
+        _verify_originals(self.storage, snapshot)
 
     def start(self, actor: Identity | None, data: ValidationRequest) -> bytes:
         subject = _validation_subject(actor, data)
@@ -402,6 +420,18 @@ class ValidationService:
         try:
             initial = _load_snapshot(self.primary, actor, data)
             run_id = uuid4()
+            if self.report_store is not None:
+                self.report_store.begin(run_id, actor, data, initial)
+                try:
+                    report = _evaluate(initial, data, self.storage, self.settings, run_id)
+                    return self.report_store.complete(run_id, actor, data, initial, report)
+                except Exception:
+                    try:
+                        self.report_store.fail(run_id, actor, data, initial)
+                    except (DocumentError, SQLAlchemyError):
+                        # The original failure is authoritative. Cleanup can close an abandoned attempt.
+                        pass
+                    raise
             report = _serialize_report(_evaluate(initial, data, self.storage, self.settings, run_id))
             self._verify_originals(initial)
             self._recheck(actor, data, initial)
@@ -417,6 +447,8 @@ class ValidationService:
             self._active.release()
 
     def get(self, actor: Identity | None, run_id: UUID) -> bytes:
+        if self.report_store is not None:
+            return self.report_store.read(run_id, actor)
         subject = trusted_subject(actor, write=False)
         with self._lock:
             run = self._runs.get(run_id)

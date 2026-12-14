@@ -10,17 +10,19 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.references.database import (
     MANIFEST_READ_FUNCTION, MANIFEST_TABLES, MANIFEST_VIEW, MANIFEST_WRITE_FUNCTION, POLICY_WRITE_FUNCTION,
-    PROFILE_TABLES, PROFILE_WRITE_FUNCTION, PROJECT_ORGANIZATION_FUNCTION, RUNTIME_ROLE, TABLES, postgres_url,
+    PROFILE_TABLES, PROFILE_WRITE_FUNCTION, PROJECT_ORGANIZATION_FUNCTION, RUNTIME_ROLE, TABLES,
+    VALIDATION_RUN_CLEANUP, VALIDATION_RUN_FUNCTIONS, postgres_url,
 )
 
 
 DATABASE = "inspector_refs_test"
 VERSION_TABLE = "reference_schema_revision"
-_TABLES = frozenset((*TABLES, *MANIFEST_TABLES, *PROFILE_TABLES, "reference_policy_operators"))
+_TABLES = frozenset((*TABLES, *MANIFEST_TABLES, *PROFILE_TABLES, "reference_policy_operators", "validation_runs"))
 _FUNCTIONS = (
     "reference_version_guard()", "reference_snapshot_guard()", "reference_profile_guard()",
     "reference_profile_rule_valid(jsonb)", MANIFEST_READ_FUNCTION, MANIFEST_WRITE_FUNCTION,
     POLICY_WRITE_FUNCTION, PROFILE_WRITE_FUNCTION, PROJECT_ORGANIZATION_FUNCTION,
+    *VALIDATION_RUN_FUNCTIONS, VALIDATION_RUN_CLEANUP,
 )
 
 

@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("results")
     reference_database_url: SecretStr = Field(default=SecretStr(""), exclude=True)
     reference_storage_dir: Path = Path("results/reference-originals")
+    validation_report_retention_days: int = Field(default=30, ge=1, le=3650)
     reference_qdrant_url: str = ""
     reference_qdrant_api_key: SecretStr = Field(default=SecretStr(""), exclude=True)
     reference_embedding_url: str = ""
