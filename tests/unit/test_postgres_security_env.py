@@ -108,7 +108,8 @@ def test_existing_pin_cannot_be_replaced_by_start(state, monkeypatch):
     assert pin.read_text() == SYSTEM_ID
 
 
-def test_test_command_sets_verified_values_only_in_the_child(state, monkeypatch, capsys):
+@pytest.mark.parametrize("pytest_args", [[], ["-s", "-k", "durable_report_matches_baseline_and_measures_sql"]])
+def test_test_command_sets_verified_values_only_in_the_child(state, monkeypatch, capsys, pytest_args):
     monkeypatch.setattr(local, "_verify_docker", Mock())
     values = local._fixture_environment(SYSTEM_ID)
     monkeypatch.setattr(local, "_verified_environment", Mock(return_value=values))
@@ -117,14 +118,29 @@ def test_test_command_sets_verified_values_only_in_the_child(state, monkeypatch,
     }))
     call = Mock(return_value=7)
     monkeypatch.setattr(local.subprocess, "call", call)
-    assert local.main(["test"]) == 7
-    assert "external and postgres_security" in call.call_args.args[0]
+    assert local.main(["test", "--", *pytest_args] if pytest_args else ["test"]) == 7
+    assert call.call_args.args[0][-2 - len(pytest_args):] == (
+        "external and postgres_security", "tests/integration/test_reference_postgres.py", *pytest_args,
+    )
     child = call.call_args.kwargs["env"]
     assert child["REFERENCE_DATABASE_URL"] == ""
     assert child["C1_TEST_DATABASE_URL"] == values["C1_TEST_DATABASE_URL"]
     assert {"PYTEST_ADDOPTS", "PGHOSTADDR"}.isdisjoint(child)
     assert local.os.environ["C1_TEST_DATABASE_URL"] == "untrusted"
     assert values["C1_TEST_DATABASE_URL"] not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args", [
+    ["check", "--", "-s"], ["test", "-s"], ["test", "--", "-m", "external"],
+    ["test", "--", "tests/integration/test_llm_external.py"], ["test", "--", "-p", "plugin"],
+])
+def test_rejects_arguments_outside_the_fixed_test_scope(args, monkeypatch):
+    preflight = Mock()
+    monkeypatch.setattr(local, "_verify_docker", preflight)
+    with pytest.raises(SystemExit) as exc:
+        local.main(args)
+    assert exc.value.code == 2
+    preflight.assert_not_called()
 
 
 def test_stop_never_deletes_resources(state, monkeypatch):

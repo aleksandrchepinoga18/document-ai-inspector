@@ -8,7 +8,7 @@ from sqlalchemy import inspect, text
 from backend.references.database import (
     IDENTITY_OVERRIDES, MANIFEST_READ_FUNCTION, MANIFEST_TABLES, MANIFEST_VIEW, MANIFEST_WRITE_FUNCTION, MIGRATOR_ROLE,
     POLICY_WRITE_FUNCTION, PROFILE_TABLES, PROFILE_WRITE_FUNCTION, PROJECT_ORGANIZATION_FUNCTION, RETRIEVAL_TABLES,
-    RUNTIME_ROLE, TABLES,
+    RUNTIME_ROLE, TABLES, VALIDATION_RUN_CLEANUP, VALIDATION_RUN_FUNCTIONS,
     create_registry_engine, postgres_url, verify_migrator,
 )
 
@@ -75,6 +75,13 @@ def grant_runtime(conn, *, role: str = RUNTIME_ROLE, schema: str = "public") -> 
     if conn.scalar(text("SELECT to_regprocedure(:name)"), {"name": project_reader}) is not None:
         conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {project_reader} FROM PUBLIC, {target}")
         conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {project_reader} TO {target}")
+    runs = f"{namespace}.validation_runs"
+    if conn.scalar(text("SELECT to_regclass(:name)"), {"name": runs}) is not None:
+        conn.exec_driver_sql(f"REVOKE ALL ON {runs} FROM PUBLIC, {target}")
+        conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {namespace}.{VALIDATION_RUN_CLEANUP} FROM PUBLIC, {target}")
+        for signature in VALIDATION_RUN_FUNCTIONS:
+            conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {namespace}.{signature} FROM PUBLIC, {target}")
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {namespace}.{signature} TO {target}")
 
 
 def provision_login(conn, role: str, password: str) -> None:

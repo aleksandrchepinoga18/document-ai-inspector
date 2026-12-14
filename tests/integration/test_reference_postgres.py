@@ -7,6 +7,7 @@ from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256 as sha256_hash
+from multiprocessing import get_context
 from pathlib import Path
 from secrets import token_hex
 from threading import Barrier, Event
@@ -20,6 +21,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from postgres_fixture_support import (
@@ -37,6 +39,7 @@ from backend.comparison.catalog import Requirement, load_manifest
 from backend.comparison.profile_admin import change_profile
 from backend.comparison.profiles import ProfileDraft, ProfileInfo, ProfileRequirement, Rule
 from backend.comparison.matching import Binding
+from backend.comparison.validation_storage import PostgresValidationRunStore, cleanup_validation_runs
 from backend.core.config import Settings
 from backend.documents.errors import DocumentError
 from backend.documents.security import DOCX_MIME, validate_docx
@@ -131,7 +134,7 @@ def sessions():
             pytest.fail(f"PostgreSQL fixture setup ({schema}): {safe_diagnostic(exc)}", pytrace=False)
         yield SimpleNamespace(factory=registry_sessions(runtime_engine), migrate=migrate, schema=schema,
                               engine=runtime_engine, migrator=registry_sessions(migration_engine),
-                              operator=operator, writer=writer, live=live)
+                              operator=operator, writer=writer, live=live, stamp=stamp, run=run)
     finally:
         try:
             for engine in engines:
@@ -1030,6 +1033,262 @@ def test_security_database_failures_are_safe(security_packet, failure):
         assert case.sessions.schema not in response.text and "SELECT" not in response.text
     finally:
         event.remove(case.engine, "before_cursor_execute", fault)
+
+
+@pytest.fixture
+def durable_packet(security_packet):
+    case = security_packet
+    settings = case.app.state.settings
+    case.baseline = case.app.state.validation_service
+    case.store = PostgresValidationRunStore(case.engine, case.storage, settings.validation_report_retention_days)
+    case.app.state.validation_service = validation.ValidationService(case.engine, case.storage, settings,
+                                                                    report_store=case.store)
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    case.publish()
+    return case
+
+
+@pytest.mark.postgres_security
+@pytest.mark.parametrize("event_name", ["revoke", "republish", "original"])
+def test_security_durable_report_restart_and_source_changes(durable_packet, event_name):
+    case = durable_packet
+    first = case.client.post(case.url, json=case.payload)
+    assert first.status_code == 201, first.text
+    report = first.json()
+    report_url = f"{case.url}/{report['run_id']}"
+    # Dispose the pool and rebuild both application-facing service and report store.
+    case.engine.dispose()
+    settings = case.app.state.settings
+    reopened = PostgresValidationRunStore(case.engine, case.storage, settings.validation_report_retention_days)
+    case.app.state.validation_service = validation.ValidationService(case.engine, case.storage, settings,
+                                                                    report_store=reopened)
+    assert case.client.get(report_url).json() == report
+    for outsider in (replace(case.reader, organization_id=uuid4()), replace(case.reader, subject="unrelated-reader")):
+        case.app.dependency_overrides[verified_identity] = lambda: outsider
+        assert case.client.get(report_url).status_code == 404
+    case.app.dependency_overrides[verified_identity] = lambda: case.reader
+    if event_name == "original":
+        path = case.storage.root / case.subject.storage_key
+        body = path.read_bytes()
+        path.write_bytes(bytes([body[0] ^ 1]) + body[1:])
+    else:
+        getattr(case, event_name)()
+    rejected = case.client.get(report_url)
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"]["code"] == (
+        "validation_original_invalid" if event_name == "original" else "comparison_reference_snapshot_changed"
+    )
+
+
+def _read_validation_in_fresh_process(channel, stamp, run, storage_root, reader, run_id):
+    try:
+        target = parse_target(os.getenv("C1_TEST_DATABASE_URL"), os.getenv("C1_RUNTIME_TEST_DATABASE_URL"),
+                              os.getenv("C1_TEST_SYSTEM_IDENTIFIER"))
+        with_engine = create_engine(target.runtime, connect_args=connection_options(run.schema), hide_parameters=True)
+        admin = create_engine(target.admin, connect_args=connection_options(), hide_parameters=True)
+        try:
+            bind_engine(with_engine, admin, target, stamp, "c1_runtime", "c1_runtime", run)
+            settings = Settings(_env_file=None, reference_database_url="")
+            storage = LocalOriginalStorage(storage_root)
+            store = PostgresValidationRunStore(with_engine, storage, settings.validation_report_retention_days)
+            service = validation.ValidationService(with_engine, storage, settings, report_store=store)
+            channel.send(("report", json.loads(service.get(reader, run_id))))
+        finally:
+            with_engine.dispose()
+            admin.dispose()
+    except Exception as error:
+        channel.send(("error", type(error).__name__))
+    finally:
+        channel.close()
+
+
+@pytest.mark.postgres_security
+def test_security_durable_report_is_readable_in_a_new_process(durable_packet):
+    case = durable_packet
+    response = case.client.post(case.url, json=case.payload)
+    assert response.status_code == 201
+    report = response.json()
+    ctx = get_context("spawn")
+    receive, send = ctx.Pipe(duplex=False)
+    worker = ctx.Process(target=_read_validation_in_fresh_process,
+                         args=(send, case.sessions.stamp, case.sessions.run, case.storage.root, case.reader,
+                               UUID(report["run_id"])))
+    worker.start()
+    send.close()
+    try:
+        assert receive.poll(30), "Fresh report reader did not finish"
+        assert receive.recv() == ("report", report)
+        worker.join(timeout=10)
+        assert worker.exitcode == 0
+    finally:
+        receive.close()
+        if worker.is_alive():
+            worker.terminate()
+            worker.join(timeout=10)
+        worker.close()
+
+
+@pytest.mark.postgres_security
+def test_security_durable_finalization_checks_publication_in_transaction(durable_packet, monkeypatch):
+    case = durable_packet
+    check = validation._current_snapshot
+    begin = case.store.begin
+    complete = case.store._complete
+    runs = []
+    checked = []
+
+    def remember(run_id, *args):
+        begin(run_id, *args)
+        runs.append(run_id)
+
+    def revoke_before_transaction(*args):
+        # Reading the job row already establishes the REPEATABLE READ snapshot.
+        case.revoke()
+        return complete(*args)
+
+    def check_in_transaction(conn, actor, data):
+        assert isinstance(conn, Connection)
+        assert conn.in_transaction() and conn.get_isolation_level() == "REPEATABLE READ"
+        checked.append(conn)
+        return check(conn, actor, data)
+
+    monkeypatch.setattr(case.store, "begin", remember)
+    monkeypatch.setattr(case.store, "_complete", revoke_before_transaction)
+    monkeypatch.setattr(validation, "_current_snapshot", check_in_transaction)
+    response = case.client.post(case.url, json=case.payload)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "comparison_reference_snapshot_changed"
+    assert len(checked) == 1
+    with case.sessions.migrator.begin() as session:
+        assert session.execute(text("SELECT status, report FROM validation_runs WHERE run_id = :run"),
+                               {"run": runs[0]}).one() == ("failed", None)
+
+
+@pytest.mark.postgres_security
+def test_security_durable_attempts_race_and_expire(durable_packet):
+    case = durable_packet
+    data = validation.ValidationRequest.model_validate(case.payload)
+    snapshot = validation._load_snapshot(case.engine, case.reader, data)
+    run_id, abandoned = uuid4(), uuid4()
+    case.store.begin(run_id, case.reader, data, snapshot)
+    case.store.begin(abandoned, case.reader, data, snapshot)
+    assert case.client.get(f"{case.url}/{abandoned}").status_code == 404
+    report = validation._evaluate(snapshot, data, case.storage, case.app.state.settings, run_id)
+    ready = Barrier(2, timeout=10)
+
+    def finish():
+        ready.wait()
+        return validation.ValidationReport.model_validate_json(
+            case.store.complete(run_id, case.reader, data, snapshot, report)
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(finish) for _ in range(2)]
+        assert [attempt.result(timeout=30) for attempt in attempts] == [report, report]
+
+    with case.engine.begin() as conn:
+        assert conn.scalar(text("SELECT current_user")) == "c1_runtime"
+        assert not conn.scalar(text("SELECT has_table_privilege('validation_runs', 'SELECT')"))
+        assert not conn.scalar(text("SELECT has_table_privilege('validation_runs', 'UPDATE')"))
+        assert not conn.scalar(text("SELECT has_function_privilege('validation_run_cleanup(integer)', 'EXECUTE')"))
+    with case.sessions.migrator.begin() as session:
+        assert session.scalar(text("SELECT count(*) FROM validation_runs WHERE run_id = :run AND status = 'completed'"),
+                              {"run": run_id}) == 1
+        days = case.app.state.settings.validation_report_retention_days
+        assert session.scalar(text("""
+            SELECT retain_until = started_at + make_interval(days => :days) FROM validation_runs WHERE run_id = :run
+        """), {"run": run_id, "days": days})
+        session.execute(text("""
+            UPDATE validation_runs SET started_at = now() - interval '2 hours',
+                finished_at = CASE WHEN status = 'completed' THEN now() - interval '901 seconds' END
+            WHERE run_id IN (:run, :abandoned)
+        """), {"run": run_id, "abandoned": abandoned})
+    assert case.client.get(f"{case.url}/{run_id}").status_code == 404
+    with case.sessions.migrator.begin() as session:
+        session.execute(text("UPDATE validation_runs SET retain_until = now() - interval '1 minute' WHERE run_id = :run"),
+                        {"run": run_id})
+        maintainer = session.connection().engine
+    assert cleanup_validation_runs(maintainer, 1) == (0, 1)
+    assert cleanup_validation_runs(maintainer, 1) == (1, 0)
+    with case.sessions.migrator.begin() as session:
+        assert session.scalar(text("SELECT count(*) FROM validation_runs WHERE run_id = :run"), {"run": run_id}) == 0
+        state = session.execute(text("""
+            SELECT status, error_code, report FROM validation_runs WHERE run_id = :run
+        """), {"run": abandoned}).one()
+        assert state == ("failed", "validation_interrupted", None)
+
+
+@pytest.mark.postgres_security
+def test_security_durable_report_database_failure(durable_packet):
+    case = durable_packet
+    created = case.client.post(case.url, json=case.payload)
+    assert created.status_code == 201
+
+    def disconnect(conn, cursor, statement, *_):
+        if ".validation_run_read(" in statement:
+            conn.connection.driver_connection.close()
+
+    event.listen(case.engine, "before_cursor_execute", disconnect)
+    try:
+        response = case.client.get(f"{case.url}/{created.json()['run_id']}")
+        assert response.status_code == 503
+        assert response.json()["detail"]["code"] == "validation_database_failed"
+        assert created.json()["run_id"] not in response.text
+    finally:
+        event.remove(case.engine, "before_cursor_execute", disconnect)
+
+
+@pytest.mark.postgres_security
+def test_security_durable_report_matches_baseline_and_measures_sql(durable_packet, record_property):
+    case = durable_packet
+    inputs = [validation.ValidationRequest.model_validate(case.payload)]
+    for line in ("Measured voltage: 30 V", "Other field: —"):
+        sample = case.register(line)
+        inputs.append(validation.ValidationRequest.model_validate(
+            {**case.payload, "documents": [case.select_document(sample)]}
+        ))
+    active_sql = []
+
+    def before(conn, cursor, statement, *_):
+        conn.info["validation_measure_start"] = perf_counter()
+
+    def after(conn, cursor, statement, *_):
+        active_sql.append((perf_counter() - conn.info.pop("validation_measure_start")) * 1000)
+
+    measurements = {"baseline": [], "postgres": []}
+    services = {"baseline": case.baseline, "postgres": case.app.state.validation_service}
+    event.listen(case.engine, "before_cursor_execute", before)
+    event.listen(case.engine, "after_cursor_execute", after)
+    try:
+        for repeat in range(12):
+            reports = {}
+            order = tuple(services) if repeat % 2 == 0 else tuple(reversed(services))
+            for mode in order:
+                active_sql.clear()
+                before_run = perf_counter()
+                body = services[mode].start(case.reader, inputs[(repeat // 2) % len(inputs)])
+                measurements[mode].append(((perf_counter() - before_run) * 1000, sum(active_sql), len(body)))
+                report = json.loads(body)
+                del report["run_id"]
+                reports[mode] = report
+            assert reports["baseline"] == reports["postgres"]
+    finally:
+        event.remove(case.engine, "before_cursor_execute", before)
+        event.remove(case.engine, "after_cursor_execute", after)
+    summary = {}
+    for mode, samples in measurements.items():
+        wall, sql, sizes = zip(*samples)
+        summary[mode] = {
+            "n": len(wall), "report_bytes": max(sizes),
+            "wall_p50_ms": rag_eval.percentile(wall, .5), "wall_p95_ms": rag_eval.percentile(wall, .95),
+            "sql_p50_ms": rag_eval.percentile(sql, .5), "sql_p95_ms": rag_eval.percentile(sql, .95),
+        }
+    summary["paired"] = {}
+    for index, key in enumerate(("wall_ms", "sql_ms")):
+        delta = [p[index] - b[index] for p, b in zip(measurements["postgres"], measurements["baseline"], strict=True)]
+        summary["paired"][key] = {"p50": rag_eval.percentile(delta, .5), "p95": rag_eval.percentile(delta, .95)}
+    record_property("c331_persistence_metrics", json.dumps(summary))
+    print(json.dumps(summary))
 
 
 def test_manifest_rejects_ineligible_versions_and_unassigned_operator(admission, registry, sessions):
